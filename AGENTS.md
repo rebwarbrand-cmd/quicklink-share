@@ -31,3 +31,4 @@ use the editor.
 
 ## Share UI
 - The share session is front-end only for now: `src/hooks/use-share-session.ts` simulates transfer progress; replace it with the real transport later without changing the components in `src/components/share`. Why: the user asked for the design first.
+- Theme: `:root` holds the light tokens and `.dark` the dark ones; `<html>` starts with `dark` and an inline head script in `__root.tsx` removes it when localStorage `theme` is `light`. Why: no flash of the wrong theme on load.

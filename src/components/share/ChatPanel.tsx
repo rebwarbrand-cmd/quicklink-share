@@ -6,6 +6,7 @@ import { ROUTE_LABEL, type Message, type Route } from "@/lib/share-data";
 
 import { BrandMark } from "./BrandMark";
 import { MessageBubble } from "./MessageBubble";
+import { ThemeToggle } from "./ThemeToggle";
 
 interface Props {
   messages: Message[];
@@ -71,6 +72,7 @@ export function ChatPanel({ messages, route, onSendText, onSendFiles }: Props) {
             <span className="truncate">متصل · {ROUTE_LABEL[route]}</span>
           </p>
         </div>
+        <ThemeToggle />
       </header>
 
       <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-5 py-6">
