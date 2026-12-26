@@ -3,6 +3,12 @@ productName: QuickLink Share
 
 directories:
   output: release
+  buildResources: build
+
+publish:
+  - provider: github
+    owner: rebwarbrand-cmd
+    repo: quicklink-share
 
 files:
   - .output/**
@@ -13,6 +19,7 @@ asarUnpack:
   - .output/**
 
 win:
+  icon: build/icon.ico
   target:
     - target: portable
       arch: x64

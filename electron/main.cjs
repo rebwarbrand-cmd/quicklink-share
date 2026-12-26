@@ -1,6 +1,6 @@
 "use strict";
 
-const { app, BrowserWindow, ipcMain, shell } = require("electron");
+const { app, BrowserWindow, ipcMain, nativeImage, shell } = require("electron");
 const { once } = require("node:events");
 const net = require("node:net");
 const dgram = require("node:dgram");
@@ -29,6 +29,7 @@ let win = null;
 let identity = null; // { id, name, code }
 let tcpPort = 0;
 let downloadsDir = "";
+let autoUpdater = null;
 
 const peers = new Map(); // id -> { id, name, code, host, port, seen }
 let session = null; // { socket, peer:{id,name}, recv:Map, sends:Set }
@@ -178,7 +179,7 @@ function onControl(s, msg) {
         emit({ type: "file-error", id: msg.id, dir: "recv", error: "write-failed" });
       });
       s.recv.set(msg.id, { stream, path: target, name: msg.name, size: msg.size, mime: msg.mime, received: 0, last: 0 });
-      emit({ type: "file-meta", id: msg.id, name: msg.name, size: msg.size, mime: msg.mime });
+      emit({ type: "file-meta", id: msg.id, name: msg.name, size: msg.size, mime: msg.mime, voice: !!msg.voice, dur: msg.dur });
       break;
     }
     case "prog":
@@ -243,9 +244,9 @@ function receiveTarget(name) {
 async function sendFile(spec) {
   const s = session;
   if (!s || s.dead) throw new Error("no-session");
-  const { id, path: filePath, name, size, mime } = spec;
-  sendControl({ k: "meta", id, name, size, mime });
-  emit({ type: "file-meta", id, name, size, mime, echo: true });
+  const { id, path: filePath, name, size, mime, voice, dur } = spec;
+  sendControl({ k: "meta", id, name, size, mime, voice: !!voice, dur });
+  emit({ type: "file-meta", id, name, size, mime, voice: !!voice, dur, echo: true });
 
   let sent = 0;
   let last = 0;
@@ -354,11 +355,11 @@ function startTcpServer() {
 // Chunks arriving from the renderer's WebRTC transport are persisted here so
 // both transports land files in the same folder with the same event stream.
 
-async function saveStart({ id, name, size, mime }) {
+async function saveStart({ id, name, size, mime, voice, dur }) {
   const target = receiveTarget(name);
   const stream = fs.createWriteStream(target);
   webSaves.set(id, { path: target, stream, received: 0, size, mime, last: 0 });
-  emit({ type: "file-meta", id, name, size, mime });
+  emit({ type: "file-meta", id, name, size, mime, voice: !!voice, dur });
   return { ok: true, path: target };
 }
 
@@ -455,10 +456,71 @@ function registerIpc() {
     }
   });
   ipcMain.handle("qlink:show-in-folder", (_e, { path: p }) => shell.showItemInFolder(p));
+  ipcMain.handle("qlink:open-path", (_e, { path: p }) => shell.openPath(p));
+  ipcMain.handle("qlink:open-storage", () => shell.openPath(downloadsDir));
+  ipcMain.handle("qlink:list-storage", async () => {
+    try {
+      const names = await fsp.readdir(downloadsDir);
+      const out = [];
+      for (const name of names) {
+        const p = path.join(downloadsDir, name);
+        try {
+          const st = await fsp.stat(p);
+          if (st.isFile()) out.push({ name, path: p, size: st.size, mtime: st.mtimeMs });
+        } catch {
+          /* vanished between readdir and stat */
+        }
+      }
+      out.sort((a, b) => b.mtime - a.mtime);
+      return out;
+    } catch {
+      return [];
+    }
+  });
+  ipcMain.handle("qlink:delete-storage", async (_e, { name }) => {
+    const p = path.join(downloadsDir, path.basename(String(name ?? "")));
+    if (!p.startsWith(downloadsDir)) return { ok: false };
+    try {
+      await fsp.unlink(p);
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
+  });
+  ipcMain.handle("qlink:check-updates", () => {
+    if (autoUpdater) autoUpdater.checkForUpdates().catch(() => {});
+    return { ok: true };
+  });
+  ipcMain.handle("qlink:install-update", () => {
+    if (autoUpdater) autoUpdater.quitAndInstall();
+    return { ok: true };
+  });
   ipcMain.handle("qlink:save-start", (_e, m) => saveStart(m));
   ipcMain.handle("qlink:save-chunk", (_e, m) => saveChunk(m));
   ipcMain.handle("qlink:save-end", (_e, m) => saveEnd(m));
   ipcMain.handle("qlink:save-abort", (_e, m) => saveAbort(m));
+}
+
+// ---------------------------------------------------------------- updates
+
+function setupUpdates() {
+  if (!app.isPackaged) return;
+  try {
+    autoUpdater = require("electron-updater").autoUpdater;
+  } catch {
+    return;
+  }
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on("update-available", (i) => emit({ type: "update", state: "available", version: i.version }));
+  autoUpdater.on("update-not-available", () => emit({ type: "update", state: "none" }));
+  autoUpdater.on("download-progress", (p) =>
+    emit({ type: "update", state: "downloading", version: p.version, percent: Math.round(p.percent) }),
+  );
+  autoUpdater.on("update-downloaded", (i) => emit({ type: "update", state: "ready", version: i.version }));
+  autoUpdater.on("error", (err) => emit({ type: "update", state: "error", message: String(err && err.message ? err.message : err) }));
+  autoUpdater.checkForUpdates().catch(() => {});
+  setInterval(() => autoUpdater.checkForUpdates().catch(() => {}), 30 * 60 * 1000);
 }
 
 // ---------------------------------------------------------------- ui server
@@ -513,6 +575,7 @@ async function createWindow() {
     minWidth: 960,
     minHeight: 620,
     title: "QuickLink Share",
+    icon: nativeImage.createFromPath(path.join(__dirname, "icon.png")),
     backgroundColor: "#0b0e14",
     autoHideMenuBar: true,
     webPreferences: {
@@ -549,6 +612,7 @@ if (!gotLock) {
     registerIpc();
     startTcpServer();
     startDiscovery();
+    setupUpdates();
     await createWindow();
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();

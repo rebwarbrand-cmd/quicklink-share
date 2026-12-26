@@ -18,6 +18,16 @@ contextBridge.exposeInMainWorld("qlink", {
   filePathFor: (file) => webUtils.getPathForFile(file),
   fileDataUrl: (opts) => ipcRenderer.invoke("qlink:file-data-url", opts),
   showInFolder: (p) => ipcRenderer.invoke("qlink:show-in-folder", { path: p }),
+  openPath: (p) => ipcRenderer.invoke("qlink:open-path", { path: p }),
+
+  // Storage (المخزون): local listing of the QuickLink downloads folder.
+  listStorage: () => ipcRenderer.invoke("qlink:list-storage"),
+  deleteStorage: (name) => ipcRenderer.invoke("qlink:delete-storage", { name }),
+  openStorage: () => ipcRenderer.invoke("qlink:open-storage"),
+
+  // In-app auto update (electron-updater → GitHub releases).
+  checkUpdates: () => ipcRenderer.invoke("qlink:check-updates"),
+  installUpdate: () => ipcRenderer.invoke("qlink:install-update"),
 
   // WebRTC receive path: renderer streams incoming chunks here for disk write.
   saveStart: (meta) => ipcRenderer.invoke("qlink:save-start", meta),

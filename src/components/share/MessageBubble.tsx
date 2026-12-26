@@ -1,9 +1,10 @@
-import { Check, CheckCheck } from "lucide-react";
+import { Check, CheckCheck, ExternalLink, FolderOpen } from "lucide-react";
 
 import { formatBytes, type Message } from "@/lib/share-data";
 import { cn } from "@/lib/utils";
 
 import { FileIcon } from "./FileIcon";
+import { VoiceBubble } from "./VoiceBubble";
 
 export function MessageBubble({ message }: { message: Message }) {
   const mine = message.from === "me";
@@ -27,14 +28,23 @@ export function MessageBubble({ message }: { message: Message }) {
           </p>
         ) : null}
 
-        {file ? (
+        {file?.voice ? (
+          <div>
+            <VoiceBubble file={file} mine={mine} done={done} percent={percent} />
+            {!done ? <div className="mt-1 h-1 overflow-hidden rounded-full bg-muted">
+              <div className="h-full bg-gradient-primary" style={{ width: `${percent}%` }} />
+            </div> : null}
+          </div>
+        ) : null}
+
+        {file && !file.voice ? (
           <div
             className={cn(
               "w-72 max-w-full overflow-hidden rounded-2xl border bg-card",
               mine ? "rounded-es-md border-primary/35" : "rounded-ss-md border-border",
             )}
           >
-            {file.previewUrl ? (
+            {file.previewUrl && file.kind === "image" ? (
               <div className="relative">
                 <img src={file.previewUrl} alt={file.name} className="max-h-64 w-full object-cover" />
                 {!done ? (
@@ -43,6 +53,9 @@ export function MessageBubble({ message }: { message: Message }) {
                   </div>
                 ) : null}
               </div>
+            ) : null}
+            {file.previewUrl && file.kind === "video" && done ? (
+              <video src={file.previewUrl} controls preload="metadata" className="max-h-64 w-full" />
             ) : null}
             <div className="flex items-center gap-3 p-3">
               <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-muted text-primary">
@@ -67,6 +80,27 @@ export function MessageBubble({ message }: { message: Message }) {
                 <div className="h-full bg-gradient-primary transition-[width] duration-100" style={{ width: `${percent}%` }} />
               </div>
             ) : null}
+          </div>
+        ) : null}
+
+        {file && done && file.path ? (
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              onClick={() => void window.qlink?.openPath(file.path!)}
+              className="flex items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              <ExternalLink className="size-3" aria-hidden="true" />
+              فتح
+            </button>
+            <button
+              type="button"
+              onClick={() => void window.qlink?.showInFolder(file.path!)}
+              className="flex items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              <FolderOpen className="size-3" aria-hidden="true" />
+              عرض في المجلد
+            </button>
           </div>
         ) : null}
 

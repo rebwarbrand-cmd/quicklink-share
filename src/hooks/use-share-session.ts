@@ -16,6 +16,7 @@ import type {
   QlinkInfo,
   SessionHandlers,
   ShareSession,
+  UpdateState,
 } from "@/lib/transport/types";
 
 export type PairStatus = "idle" | "connecting" | "connected";
@@ -50,6 +51,7 @@ export function useShareSession() {
   const [peers, setPeers] = useState<PeerInfo[]>([]);
   const [info, setInfo] = useState<QlinkInfo | null>(null);
   const [speedBps, setSpeedBps] = useState(0);
+  const [update, setUpdate] = useState<{ state: UpdateState; version?: string; percent?: number } | null>(null);
 
   const isOnline = useSyncExternalStore(
     subscribeOnline,
@@ -89,7 +91,11 @@ export function useShareSession() {
     (transferId: string, progress: number) => {
       const mid = msgIdOf.current.get(transferId);
       if (!mid) return;
-      patchMessage(mid, (m) => (m.file ? { ...m, file: { ...m.file, progress: Math.min(1, progress) } } : m));
+      // Monotonic: socket-write progress races ahead of the peer's prog echo —
+      // never let the bar move backwards.
+      patchMessage(mid, (m) =>
+        m.file ? { ...m, file: { ...m.file, progress: Math.min(1, Math.max(m.file.progress, progress)) } } : m,
+      );
     },
     [patchMessage],
   );
@@ -119,6 +125,8 @@ export function useShareSession() {
         kind: kindOf(meta.name, meta.mime),
         progress: 0,
       };
+      if (meta.voice) file.voice = true;
+      if (meta.dur) file.dur = meta.dur;
       setMessages((prev) => [...prev, { id: mid, from: "peer", time: timeNow(), file }]);
     },
     onProgress: (id, _dir, bytes, size) => {
@@ -131,7 +139,12 @@ export function useShareSession() {
       lastBytes.current.delete(id);
       const mid = msgIdOf.current.get(id);
       const mime = infoDone.mime ?? "";
-      if (mid && mime.startsWith("image/")) {
+      const donePath = infoDone.path;
+      if (mid && donePath) {
+        patchMessage(mid, (m) => (m.file ? { ...m, file: { ...m.file, path: donePath } } : m));
+      }
+      const previewable = mime.startsWith("image/") || mime.startsWith("video/") || mime.startsWith("audio/");
+      if (mid && previewable) {
         if (infoDone.blobUrl) revealPreview(mid, infoDone.blobUrl);
         else if (infoDone.path && window.qlink) {
           void window.qlink.fileDataUrl({ path: infoDone.path, mime }).then((u) => {
@@ -210,6 +223,13 @@ export function useShareSession() {
         case "file-error":
           h.onFileError(e.id, e.dir, e.error);
           break;
+        case "update":
+          setUpdate({
+            state: e.state,
+            ...(e.version !== undefined ? { version: e.version } : {}),
+            ...(e.percent !== undefined ? { percent: e.percent } : {}),
+          });
+          break;
       }
     });
     return off;
@@ -245,11 +265,13 @@ export function useShareSession() {
       const id = nextId();
       const kind = kindOf(f.name, f.type);
       const file: SharedFile = { name: f.name, size: f.size, kind, progress: 0 };
+      const localPath = window.qlink?.filePathFor(f);
+      if (localPath) file.path = localPath;
       const mid = `m${id}`;
       msgIdOf.current.set(id, mid);
       lastBytes.current.set(id, 0);
       sizes.current.set(id, f.size);
-      if (kind === "image") {
+      if (kind === "image" || kind === "video") {
         const url = URL.createObjectURL(f);
         urls.current.push(url);
         file.previewUrl = url;
@@ -258,6 +280,31 @@ export function useShareSession() {
       void Promise.resolve(s.sendFile(id, f));
     }
   }, []);
+
+  const sendVoice = useCallback((blob: Blob, dur: number) => {
+    const s = sessionRef.current;
+    if (!s) {
+      toast.error("لا يوجد جهاز مرتبط", { description: "استخدم زر «ربط جهاز آخر» أولاً" });
+      return;
+    }
+    const id = nextId();
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    const name = `بصمة-${stamp}.webm`;
+    const f = new File([blob], name, { type: blob.type || "audio/webm" });
+    const file: SharedFile = { name, size: f.size, kind: "audio", progress: 0, voice: true, dur };
+    const url = URL.createObjectURL(blob);
+    urls.current.push(url);
+    file.previewUrl = url;
+    const mid = `m${id}`;
+    msgIdOf.current.set(id, mid);
+    lastBytes.current.set(id, 0);
+    sizes.current.set(id, f.size);
+    setMessages((prev) => [...prev, { id: mid, from: "me", time: timeNow(), file }]);
+    void Promise.resolve(s.sendFile(id, f, { voice: true, dur }));
+  }, []);
+
+  const checkUpdates = useCallback(() => void window.qlink?.checkUpdates(), []);
+  const installUpdate = useCallback(() => void window.qlink?.installUpdate(), []);
 
   // LAN pairing by 6-digit code discovered over UDP, or manual host:port
   const pairWithCode = useCallback(async (code: string, host?: string) => {
@@ -346,6 +393,10 @@ export function useShareSession() {
     activeCount,
     sendText,
     sendFiles,
+    sendVoice,
+    update,
+    checkUpdates,
+    installUpdate,
     // real session state
     status,
     peerName,

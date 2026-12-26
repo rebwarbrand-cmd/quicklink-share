@@ -3,7 +3,8 @@ import { useState } from "react";
 
 import { ChatPanel } from "@/components/share/ChatPanel";
 import { PairDialog } from "@/components/share/PairDialog";
-import { Sidebar } from "@/components/share/Sidebar";
+import { Sidebar, type PanelView } from "@/components/share/Sidebar";
+import { StoragePanel } from "@/components/share/StoragePanel";
 import { TransfersPanel } from "@/components/share/TransfersPanel";
 import { useShareSession } from "@/hooks/use-share-session";
 
@@ -27,6 +28,7 @@ export const Route = createFileRoute("/")({
 function Index() {
   const session = useShareSession();
   const [pairOpen, setPairOpen] = useState(false);
+  const [view, setView] = useState<PanelView>("chat");
 
   return (
     <div className="grid h-dvh grid-cols-1 overflow-hidden lg:grid-cols-[18rem_minmax(0,1fr)] xl:grid-cols-[18rem_minmax(0,1fr)_21rem]">
@@ -40,16 +42,27 @@ function Index() {
         peerName={session.peerName}
         peers={session.peers}
         deviceName={session.info?.deviceName ?? "…"}
+        version={session.info?.version ?? ""}
         onDisconnect={session.disconnect}
+        view={view}
+        onViewChange={setView}
+        update={session.update}
+        onInstallUpdate={session.installUpdate}
+        onCheckUpdates={session.checkUpdates}
       />
-      <ChatPanel
-        messages={session.messages}
-        route={session.route}
-        peerName={session.peerName}
-        status={session.status}
-        onSendText={session.sendText}
-        onSendFiles={session.sendFiles}
-      />
+      {view === "chat" ? (
+        <ChatPanel
+          messages={session.messages}
+          route={session.route}
+          peerName={session.peerName}
+          status={session.status}
+          onSendText={session.sendText}
+          onSendFiles={session.sendFiles}
+          onSendVoice={session.sendVoice}
+        />
+      ) : (
+        <StoragePanel storageDir={session.info?.downloadsDir ?? ""} />
+      )}
       <TransfersPanel messages={session.messages} activeCount={session.activeCount} speedBps={session.speedBps} />
       <PairDialog
         open={pairOpen}

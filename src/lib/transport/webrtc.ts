@@ -183,6 +183,8 @@ function makeSession(pc: RTCPeerConnection, dc: RTCDataChannel, peerName: string
           size: Number(msg["size"]) || 0,
           mime: String(msg["mime"] ?? "application/octet-stream"),
         };
+        if (msg["voice"]) meta.voice = true;
+        if (typeof msg["dur"] === "number") meta.dur = msg["dur"];
         const entry: Recv = { meta, received: 0, parts: [], toDisk: !!qlink };
         recv.set(meta.id, entry);
         if (qlink) void qlink.saveStart(meta).then((r) => (entry.path = r.path));
@@ -225,8 +227,8 @@ function makeSession(pc: RTCPeerConnection, dc: RTCDataChannel, peerName: string
     if (r.received % (CHUNK * 16) < chunk.byteLength) sendJson({ k: "prog", id, bytes: r.received });
   }
 
-  async function sendFile(id: string, file: File) {
-    const meta: FileMetaMsg = { id, name: file.name, size: file.size, mime: file.type || "application/octet-stream" };
+  async function sendFile(id: string, file: File, opts?: { voice?: boolean; dur?: number }) {
+    const meta: FileMetaMsg = { id, name: file.name, size: file.size, mime: file.type || "application/octet-stream", ...opts };
     sendJson({ k: "meta", ...meta });
     handlers.onFileMeta(meta, true);
     const encoder = new TextEncoder();
@@ -262,7 +264,7 @@ function makeSession(pc: RTCPeerConnection, dc: RTCDataChannel, peerName: string
     kind: "web",
     peerName,
     sendText: (id, text) => sendJson({ k: "chat", id, text }),
-    sendFile: (id, file) => void sendFile(id, file),
+    sendFile: (id, file, opts) => void sendFile(id, file, opts),
     cancel: (id) => sendJson({ k: "cancel", id }),
     close() {
       sendJson({ k: "bye" });

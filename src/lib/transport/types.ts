@@ -10,6 +10,10 @@ export interface FileMetaMsg {
   name: string;
   size: number;
   mime: string;
+  /** Telegram-style voice note */
+  voice?: boolean;
+  /** voice note duration in seconds */
+  dur?: number;
 }
 
 export interface SessionHandlers {
@@ -26,7 +30,7 @@ export interface ShareSession {
   kind: SessionKind;
   peerName: string;
   sendText(id: string, text: string): void;
-  sendFile(id: string, file: File): void | Promise<void>;
+  sendFile(id: string, file: File, opts?: { voice?: boolean; dur?: number }): void | Promise<void>;
   cancel(id: string): void;
   close(): void;
 }
@@ -47,6 +51,8 @@ export interface QlinkInfo {
   version: string;
 }
 
+export type UpdateState = "available" | "downloading" | "ready" | "none" | "error";
+
 export type QlinkEvent =
   | { type: "peers"; peers: PeerInfo[] }
   | { type: "session"; state: "connecting" | "connected" | "idle"; peer?: { id: string; name: string }; reason?: string; incoming?: boolean }
@@ -54,7 +60,15 @@ export type QlinkEvent =
   | ({ type: "file-meta" } & FileMetaMsg & { echo?: boolean })
   | { type: "file-progress"; id: string; dir: Direction; bytes?: number; size?: number; done?: boolean }
   | { type: "file-done"; id: string; dir: Direction; path?: string; mime?: string }
-  | { type: "file-error"; id: string; dir: Direction; error: string };
+  | { type: "file-error"; id: string; dir: Direction; error: string }
+  | { type: "update"; state: UpdateState; version?: string; percent?: number; message?: string };
+
+export interface StorageItem {
+  name: string;
+  path: string;
+  size: number;
+  mtime: number;
+}
 
 export interface QlinkBridge {
   getInfo(): Promise<QlinkInfo>;
@@ -62,11 +76,19 @@ export interface QlinkBridge {
   pair(opts: { code?: string | undefined; host?: string | undefined }): Promise<{ ok: boolean; error?: string }>;
   disconnect(): Promise<{ ok: boolean }>;
   sendChat(msg: { id: string; text: string }): Promise<{ ok: boolean }>;
-  sendFiles(files: { id: string; path: string; name: string; size: number; mime: string }[]): Promise<{ ok: boolean }>;
+  sendFiles(
+    files: { id: string; path: string; name: string; size: number; mime: string; voice?: boolean; dur?: number }[],
+  ): Promise<{ ok: boolean }>;
   cancelFile(id: string): Promise<{ ok: boolean }>;
   filePathFor(file: File): string;
   fileDataUrl(opts: { path: string; mime: string }): Promise<string | null>;
   showInFolder(path: string): Promise<void>;
+  openPath(path: string): Promise<string>;
+  listStorage(): Promise<StorageItem[]>;
+  deleteStorage(name: string): Promise<{ ok: boolean }>;
+  openStorage(): Promise<string>;
+  checkUpdates(): Promise<{ ok: boolean }>;
+  installUpdate(): Promise<{ ok: boolean }>;
   saveStart(meta: FileMetaMsg): Promise<{ ok: boolean; path?: string }>;
   saveChunk(id: string, data: Uint8Array): Promise<{ ok: boolean }>;
   saveEnd(id: string): Promise<{ ok: boolean }>;

@@ -9,6 +9,12 @@ export interface SharedFile {
   /** 0 → 1 */
   progress: number;
   previewUrl?: string;
+  /** Telegram-style voice note */
+  voice?: boolean;
+  /** voice note duration in seconds */
+  dur?: number;
+  /** absolute local path when the file exists on this machine's disk */
+  path?: string;
 }
 
 export interface Message {

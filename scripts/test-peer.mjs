@@ -43,6 +43,7 @@ udp.on("message", (raw, rinfo) => {
   }
   if (b?.app !== "qlink" || b.id === my.id) return;
   if (app) return;
+  if (process.env.PEER_NAME && b.name !== process.env.PEER_NAME) return;
   app = { host: rinfo.address, port: b.port, code: b.code, name: b.name, id: b.id };
   log("beacon:", app.name, `${app.host}:${app.port}`, "code", app.code);
   connect();

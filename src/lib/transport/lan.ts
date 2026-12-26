@@ -13,13 +13,15 @@ export function createLanSession(peerName: string, handlers: SessionHandlers): S
     sendText(id, text) {
       void qlink.sendChat({ id, text });
     },
-    sendFile(id, file) {
+    sendFile(id, file, opts) {
       const path = qlink.filePathFor(file);
       if (!path) {
         handlers.onFileError(id, "send", "no-path");
         return;
       }
-      void qlink.sendFiles([{ id, path, name: file.name, size: file.size, mime: file.type || "application/octet-stream" }]);
+      void qlink.sendFiles([
+        { id, path, name: file.name, size: file.size, mime: file.type || "application/octet-stream", ...opts },
+      ]);
     },
     cancel(id) {
       void qlink.cancelFile(id);

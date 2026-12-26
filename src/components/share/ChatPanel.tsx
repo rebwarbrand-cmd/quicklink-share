@@ -1,5 +1,6 @@
-import { ArrowUp, Monitor, Paperclip, UploadCloud } from "lucide-react";
+import { ArrowUp, Check, Mic, Monitor, Paperclip, Trash2, UploadCloud } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import type { PairStatus } from "@/hooks/use-share-session";
@@ -17,11 +18,21 @@ interface Props {
   status: PairStatus;
   onSendText: (text: string) => void;
   onSendFiles: (files: File[]) => void;
+  onSendVoice: (blob: Blob, dur: number) => void;
 }
 
-export function ChatPanel({ messages, route, peerName, status, onSendText, onSendFiles }: Props) {
+interface RecState {
+  recorder: MediaRecorder;
+  stream: MediaStream;
+  start: number;
+  chunks: Blob[];
+}
+
+export function ChatPanel({ messages, route, peerName, status, onSendText, onSendFiles, onSendVoice }: Props) {
   const [draft, setDraft] = useState("");
   const [dragging, setDragging] = useState(false);
+  const [rec, setRec] = useState<RecState | null>(null);
+  const [recSec, setRecSec] = useState(0);
   const dragDepth = useRef(0);
   const endRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -29,6 +40,12 @@ export function ChatPanel({ messages, route, peerName, status, onSendText, onSen
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
   }, [messages.length]);
+
+  useEffect(() => {
+    if (!rec) return;
+    const t = setInterval(() => setRecSec((Date.now() - rec.start) / 1000), 200);
+    return () => clearInterval(t);
+  }, [rec]);
 
   const submit = () => {
     onSendText(draft);
@@ -47,6 +64,36 @@ export function ChatPanel({ messages, route, peerName, status, onSendText, onSen
     dragDepth.current = 0;
     setDragging(false);
     onSendFiles(Array.from(e.dataTransfer.files));
+  };
+
+  const startRecording = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : undefined;
+      const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+      const chunks: Blob[] = [];
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) chunks.push(e.data);
+      };
+      recorder.start(250);
+      setRec({ recorder, stream, start: Date.now(), chunks });
+      setRecSec(0);
+    } catch {
+      toast.error("تعذّر الوصول إلى الميكروفون", { description: "تحقق من أذونات الصوت في ويندوز" });
+    }
+  };
+
+  const stopRecording = (send: boolean) => {
+    if (!rec) return;
+    const dur = Math.round(((Date.now() - rec.start) / 1000) * 10) / 10;
+    rec.recorder.onstop = () => {
+      rec.stream.getTracks().forEach((t) => t.stop());
+      if (send && rec.chunks.length > 0 && dur >= 0.3) {
+        onSendVoice(new Blob(rec.chunks, { type: rec.recorder.mimeType || "audio/webm" }), dur);
+      }
+    };
+    rec.recorder.stop();
+    setRec(null);
   };
 
   return (
@@ -108,35 +155,86 @@ export function ChatPanel({ messages, route, peerName, status, onSendText, onSen
               e.target.value = "";
             }}
           />
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-11 shrink-0 rounded-xl text-muted-foreground hover:text-foreground"
-            aria-label="إرفاق ملفات"
-            onClick={() => fileRef.current?.click()}
-          >
-            <Paperclip className="size-5" aria-hidden="true" />
-          </Button>
-          <textarea
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={onKeyDown}
-            rows={1}
-            placeholder="اكتب رسالة، أو اسحب الملفات إلى هنا…"
-            aria-label="رسالة"
-            className="thin-scroll max-h-36 min-h-11 flex-1 resize-none bg-transparent px-2 py-2.5 text-[15px] leading-relaxed outline-hidden placeholder:text-muted-foreground [field-sizing:content]"
-          />
-          <Button
-            type="button"
-            size="icon"
-            className="size-11 shrink-0 rounded-xl shadow-glow"
-            aria-label="إرسال"
-            disabled={draft.trim().length === 0}
-            onClick={submit}
-          >
-            <ArrowUp className="size-5" aria-hidden="true" />
-          </Button>
+          {rec ? (
+            <>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-11 shrink-0 rounded-xl text-muted-foreground hover:text-destructive"
+                aria-label="إلغاء التسجيل"
+                onClick={() => stopRecording(false)}
+              >
+                <Trash2 className="size-5" aria-hidden="true" />
+              </Button>
+              <div className="flex min-h-11 flex-1 items-center gap-3 px-2">
+                <span className="size-2.5 shrink-0 animate-pulse rounded-full bg-destructive" aria-hidden="true" />
+                <span className="font-mono text-sm font-semibold" dir="ltr">
+                  {Math.floor(recSec / 60)}:{String(Math.floor(recSec % 60)).padStart(2, "0")}
+                </span>
+                <div className="flex h-6 flex-1 items-center gap-1 overflow-hidden" aria-hidden="true">
+                  {Array.from({ length: 32 }, (_, i) => (
+                    <span
+                      key={i}
+                      className="w-1 animate-meter rounded-full bg-destructive/70"
+                      style={{ height: `${25 + ((i * 53 + Math.floor(recSec * 10)) % 75)}%`, animationDelay: `${i * 60}ms` }}
+                    />
+                  ))}
+                </div>
+              </div>
+              <Button
+                type="button"
+                size="icon"
+                className="size-11 shrink-0 rounded-xl shadow-glow"
+                aria-label="إرسال البصمة"
+                onClick={() => stopRecording(true)}
+              >
+                <Check className="size-5" aria-hidden="true" />
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-11 shrink-0 rounded-xl text-muted-foreground hover:text-foreground"
+                aria-label="إرفاق ملفات"
+                onClick={() => fileRef.current?.click()}
+              >
+                <Paperclip className="size-5" aria-hidden="true" />
+              </Button>
+              <textarea
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={onKeyDown}
+                rows={1}
+                placeholder="اكتب رسالة، أو اسحب الملفات إلى هنا…"
+                aria-label="رسالة"
+                className="thin-scroll max-h-36 min-h-11 flex-1 resize-none bg-transparent px-2 py-2.5 text-[15px] leading-relaxed outline-hidden placeholder:text-muted-foreground [field-sizing:content]"
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-11 shrink-0 rounded-xl text-muted-foreground hover:text-foreground"
+                aria-label="تسجيل بصمة صوتية"
+                onClick={() => void startRecording()}
+              >
+                <Mic className="size-5" aria-hidden="true" />
+              </Button>
+              <Button
+                type="button"
+                size="icon"
+                className="size-11 shrink-0 rounded-xl shadow-glow"
+                aria-label="إرسال"
+                disabled={draft.trim().length === 0}
+                onClick={submit}
+              >
+                <ArrowUp className="size-5" aria-hidden="true" />
+              </Button>
+            </>
+          )}
         </div>
       </div>
 
