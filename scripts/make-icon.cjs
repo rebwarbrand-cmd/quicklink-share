@@ -9,7 +9,7 @@ const path = require("node:path");
 
 const SIZE = 256;
 
-const html = `<!doctype html><html><head><style>html,body{margin:0;padding:0;overflow:hidden}</style></head><body>
+const html = `<!doctype html><html><head><style>html,body{margin:0;padding:0;overflow:hidden;background:transparent}</style></head><body>
 <svg width="${SIZE}" height="${SIZE}" viewBox="0 0 ${SIZE} ${SIZE}" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
@@ -45,6 +45,8 @@ app.whenReady().then(() => {
     show: false,
     width: SIZE,
     height: SIZE,
+    transparent: true,
+    backgroundColor: "#00000000",
     webPreferences: { offscreen: true },
   });
   win.webContents.on("paint", (_e, _dirty, image) => {
