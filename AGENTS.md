@@ -28,3 +28,6 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Share UI
+- The share session is front-end only for now: `src/hooks/use-share-session.ts` simulates transfer progress; replace it with the real transport later without changing the components in `src/components/share`. Why: the user asked for the design first.
