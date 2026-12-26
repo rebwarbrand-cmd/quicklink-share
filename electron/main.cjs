@@ -34,6 +34,7 @@ let autoUpdater = null;
 const peers = new Map(); // id -> { id, name, code, host, port, seen }
 let session = null; // { socket, peer:{id,name}, recv:Map, sends:Set }
 const webSaves = new Map(); // id -> { path, stream, received, size, mime, timer }
+const recvDone = new Map(); // transfer id -> saved path (completed receives, for remote delete)
 
 function emit(payload) {
   if (win && !win.isDestroyed()) win.webContents.send("qlink:event", payload);
@@ -159,6 +160,7 @@ function endSession(reason) {
     emit({ type: "file-error", id, dir: "recv", error: "disconnected" });
   }
   s.recv.clear();
+  recvDone.clear();
   emitSession("idle", { reason });
 }
 
@@ -198,6 +200,24 @@ function onControl(s, msg) {
       }
       break;
     }
+    case "del": {
+      const r = s.recv.get(msg.id);
+      if (r) {
+        s.recv.delete(msg.id);
+        r.stream.destroy();
+        fs.unlink(r.path, () => {});
+      }
+      const donePath = recvDone.get(msg.id);
+      if (donePath) {
+        recvDone.delete(msg.id);
+        fs.unlink(donePath, () => {});
+      }
+      emit({ type: "deleted", id: msg.id });
+      break;
+    }
+    case "act":
+      emit({ type: "peer-act", a: String(msg.a ?? "") });
+      break;
     case "bye":
       endSession("peer-left");
       break;
@@ -219,6 +239,7 @@ function onFileChunk(s, id, chunk) {
   }
   if (r.received >= r.size) {
     s.recv.delete(id);
+    recvDone.set(id, r.path);
     r.stream.end(() => {
       emit({ type: "file-progress", id, dir: "recv", bytes: r.size, size: r.size });
       emit({ type: "file-done", id, dir: "recv", path: r.path, mime: r.mime });
@@ -381,6 +402,7 @@ function saveEnd({ id }) {
   const r = webSaves.get(id);
   if (!r) return { ok: false };
   webSaves.delete(id);
+  recvDone.set(id, r.path);
   r.stream.end(() => emit({ type: "file-done", id, dir: "recv", path: r.path, mime: r.mime }));
   return { ok: true };
 }
@@ -443,6 +465,22 @@ function registerIpc() {
   });
   ipcMain.handle("qlink:cancel", (_e, { id }) => {
     sendControl({ k: "cancel", id });
+    return { ok: true };
+  });
+  ipcMain.handle("qlink:send-del", (_e, { id }) => {
+    sendControl({ k: "del", id });
+    return { ok: true };
+  });
+  ipcMain.handle("qlink:send-act", (_e, { a }) => {
+    sendControl({ k: "act", a: String(a ?? "").slice(0, 16) });
+    return { ok: true };
+  });
+  ipcMain.handle("qlink:recv-delete", (_e, { id }) => {
+    const p = recvDone.get(id);
+    if (p) {
+      recvDone.delete(id);
+      fs.unlink(p, () => {});
+    }
     return { ok: true };
   });
   ipcMain.handle("qlink:file-data-url", async (_e, { path: p, mime }) => {

@@ -56,9 +56,12 @@ function Index() {
           route={session.route}
           peerName={session.peerName}
           status={session.status}
+          peerAct={session.peerAct}
           onSendText={session.sendText}
           onSendFiles={session.sendFiles}
           onSendVoice={session.sendVoice}
+          onSendActivity={session.sendActivity}
+          onDelete={session.deleteMessage}
         />
       ) : (
         <StoragePanel storageDir={session.info?.downloadsDir ?? ""} />

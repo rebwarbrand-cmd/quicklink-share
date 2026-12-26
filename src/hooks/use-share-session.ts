@@ -52,6 +52,7 @@ export function useShareSession() {
   const [info, setInfo] = useState<QlinkInfo | null>(null);
   const [speedBps, setSpeedBps] = useState(0);
   const [update, setUpdate] = useState<{ state: UpdateState; version?: string; percent?: number } | null>(null);
+  const [peerAct, setPeerAct] = useState<"typing" | "record" | null>(null);
 
   const isOnline = useSyncExternalStore(
     subscribeOnline,
@@ -67,6 +68,8 @@ export function useShareSession() {
   const deltas = useRef<{ t: number; b: number }[]>([]);
   const lastBytes = useRef(new Map<string, number>());
   const sizes = useRef(new Map<string, number>());
+  const actTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastActSent = useRef(0);
 
   const nextId = () => `t${++counter.current}`;
   const deviceName = info?.deviceName ?? "متصفح";
@@ -111,7 +114,9 @@ export function useShareSession() {
   // ---- transport event handlers (shared by LAN + WebRTC sessions)
   const handlers = useRef<SessionHandlers>({
     onChat: (id, text) => {
-      setMessages((prev) => [...prev, { id: `r${id}`, from: "peer", time: timeNow(), text }]);
+      const mid = `r${id}`;
+      msgIdOf.current.set(id, mid);
+      setMessages((prev) => [...prev, { id: mid, from: "peer", time: timeNow(), text }]);
     },
     onFileMeta: (meta, echo) => {
       if (echo) return; // our own outgoing file — bubble already exists
@@ -165,9 +170,24 @@ export function useShareSession() {
       lastBytes.current.delete(id);
       if (error !== "cancelled") toast.error("فشل نقل ملف", { description: error });
     },
+    onDeleted: (id) => {
+      lastBytes.current.delete(id);
+      const mid = msgIdOf.current.get(id) ?? `r${id}`;
+      patchMessage(mid, (m) => ({ ...m, deleted: true }));
+    },
+    onActivity: (a) => {
+      if (actTimer.current) clearTimeout(actTimer.current);
+      if (a === "typing" || a === "record") {
+        setPeerAct(a);
+        actTimer.current = setTimeout(() => setPeerAct(null), 4000);
+      } else {
+        setPeerAct(null);
+      }
+    },
     onClose: () => {
       sessionRef.current = null;
       setPeerName(null);
+      setPeerAct(null);
       setStatus("idle");
     },
   });
@@ -222,6 +242,12 @@ export function useShareSession() {
           break;
         case "file-error":
           h.onFileError(e.id, e.dir, e.error);
+          break;
+        case "deleted":
+          h.onDeleted(e.id);
+          break;
+        case "peer-act":
+          h.onActivity(e.a);
           break;
         case "update":
           setUpdate({
@@ -317,6 +343,22 @@ export function useShareSession() {
   const checkUpdates = useCallback(() => void window.qlink?.checkUpdates(), []);
   const installUpdate = useCallback(() => void window.qlink?.installUpdate(), []);
 
+  const sendActivity = useCallback((a: "typing" | "record" | "idle") => {
+    const now = Date.now();
+    if (a !== "idle" && now - lastActSent.current < 1500) return;
+    lastActSent.current = now;
+    sessionRef.current?.act(a);
+  }, []);
+
+  // Delete a sent message/file on both sides; the peer sees a tombstone.
+  const deleteMessage = useCallback(
+    (mid: string) => {
+      patchMessage(mid, (m) => ({ ...m, deleted: true }));
+      sessionRef.current?.del(mid.slice(1));
+    },
+    [patchMessage],
+  );
+
   // LAN pairing by 6-digit code discovered over UDP, or manual host:port
   const pairWithCode = useCallback(async (code: string, host?: string) => {
     const qlink = window.qlink;
@@ -408,6 +450,9 @@ export function useShareSession() {
     update,
     checkUpdates,
     installUpdate,
+    peerAct,
+    sendActivity,
+    deleteMessage,
     // real session state
     status,
     peerName,

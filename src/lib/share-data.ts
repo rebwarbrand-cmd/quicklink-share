@@ -23,6 +23,8 @@ export interface Message {
   time: string;
   text?: string;
   file?: SharedFile;
+  /** deleted for everyone — shown as a tombstone in place of the content */
+  deleted?: boolean;
 }
 
 const MB = 1024 * 1024;

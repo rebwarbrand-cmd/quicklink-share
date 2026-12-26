@@ -211,6 +211,19 @@ function makeSession(pc: RTCPeerConnection, dc: RTCDataChannel, peerName: string
         if (qlink) void qlink.saveAbort(id);
         handlers.onFileError(id, "recv", "cancelled");
         break;
+      case "del": {
+        const r = recv.get(id);
+        if (r) {
+          recv.delete(id);
+          if (qlink) void qlink.saveAbort(id);
+        }
+        if (qlink) void qlink.recvDelete(id);
+        handlers.onDeleted(id);
+        break;
+      }
+      case "act":
+        handlers.onActivity(String(msg["a"] ?? ""));
+        break;
       case "bye":
         fireClose("peer-left");
         break;
@@ -266,6 +279,8 @@ function makeSession(pc: RTCPeerConnection, dc: RTCDataChannel, peerName: string
     sendText: (id, text) => sendJson({ k: "chat", id, text }),
     sendFile: (id, file, opts) => void sendFile(id, file, opts),
     cancel: (id) => sendJson({ k: "cancel", id }),
+    del: (id) => sendJson({ k: "del", id }),
+    act: (a) => sendJson({ k: "act", a }),
     close() {
       sendJson({ k: "bye" });
       try {

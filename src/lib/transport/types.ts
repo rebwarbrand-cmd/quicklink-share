@@ -23,6 +23,10 @@ export interface SessionHandlers {
   onProgress: (id: string, dir: Direction, bytes: number, size: number) => void;
   onFileDone: (id: string, dir: Direction, info: { path?: string | undefined; mime?: string | undefined; blobUrl?: string }) => void;
   onFileError: (id: string, dir: Direction, error: string) => void;
+  /** peer deleted a message/file for everyone */
+  onDeleted: (id: string) => void;
+  /** peer activity ping: "typing" | "record" | "idle" */
+  onActivity: (a: string) => void;
   onClose: (reason: string) => void;
 }
 
@@ -32,6 +36,10 @@ export interface ShareSession {
   sendText(id: string, text: string): void;
   sendFile(id: string, file: File, opts?: { voice?: boolean; dur?: number; path?: string }): void | Promise<void>;
   cancel(id: string): void;
+  /** delete a message/file on both sides */
+  del(id: string): void;
+  /** activity ping shown to the peer: "typing" | "record" | "idle" */
+  act(a: string): void;
   close(): void;
 }
 
@@ -61,6 +69,8 @@ export type QlinkEvent =
   | { type: "file-progress"; id: string; dir: Direction; bytes?: number; size?: number; done?: boolean }
   | { type: "file-done"; id: string; dir: Direction; path?: string; mime?: string }
   | { type: "file-error"; id: string; dir: Direction; error: string }
+  | { type: "deleted"; id: string }
+  | { type: "peer-act"; a: string }
   | { type: "update"; state: UpdateState; version?: string; percent?: number; message?: string };
 
 export interface StorageItem {
@@ -80,6 +90,10 @@ export interface QlinkBridge {
     files: { id: string; path: string; name: string; size: number; mime: string; voice?: boolean; dur?: number }[],
   ): Promise<{ ok: boolean }>;
   cancelFile(id: string): Promise<{ ok: boolean }>;
+  sendDel(id: string): Promise<{ ok: boolean }>;
+  sendAct(a: string): Promise<{ ok: boolean }>;
+  /** delete a completed received file by transfer id (for remote delete) */
+  recvDelete(id: string): Promise<{ ok: boolean }>;
   filePathFor(file: File): string;
   fileDataUrl(opts: { path: string; mime: string }): Promise<string | null>;
   showInFolder(path: string): Promise<void>;

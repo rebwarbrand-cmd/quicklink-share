@@ -13,6 +13,9 @@ contextBridge.exposeInMainWorld("qlink", {
   sendChat: (msg) => ipcRenderer.invoke("qlink:send-chat", msg),
   sendFiles: (files) => ipcRenderer.invoke("qlink:send-files", files),
   cancelFile: (id) => ipcRenderer.invoke("qlink:cancel", { id }),
+  sendDel: (id) => ipcRenderer.invoke("qlink:send-del", { id }),
+  sendAct: (a) => ipcRenderer.invoke("qlink:send-act", { a }),
+  recvDelete: (id) => ipcRenderer.invoke("qlink:recv-delete", { id }),
 
   // Absolute path for a File obtained from <input> or drag-drop.
   filePathFor: (file) => webUtils.getPathForFile(file),

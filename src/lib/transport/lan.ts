@@ -26,6 +26,12 @@ export function createLanSession(peerName: string, handlers: SessionHandlers): S
     cancel(id) {
       void qlink.cancelFile(id);
     },
+    del(id) {
+      void qlink.sendDel(id);
+    },
+    act(a) {
+      void qlink.sendAct(a);
+    },
     close() {
       void qlink.disconnect();
     },

@@ -16,9 +16,12 @@ interface Props {
   route: Route;
   peerName: string | null;
   status: PairStatus;
+  peerAct: "typing" | "record" | null;
   onSendText: (text: string) => void;
   onSendFiles: (files: File[]) => void;
   onSendVoice: (blob: Blob, dur: number) => void;
+  onSendActivity: (a: "typing" | "record" | "idle") => void;
+  onDelete: (id: string) => void;
 }
 
 interface RecState {
@@ -28,7 +31,7 @@ interface RecState {
   chunks: Blob[];
 }
 
-export function ChatPanel({ messages, route, peerName, status, onSendText, onSendFiles, onSendVoice }: Props) {
+export function ChatPanel({ messages, route, peerName, status, peerAct, onSendText, onSendFiles, onSendVoice, onSendActivity, onDelete }: Props) {
   const [draft, setDraft] = useState("");
   const [dragging, setDragging] = useState(false);
   const [rec, setRec] = useState<RecState | null>(null);
@@ -49,6 +52,7 @@ export function ChatPanel({ messages, route, peerName, status, onSendText, onSen
 
   const submit = () => {
     onSendText(draft);
+    onSendActivity("idle");
     setDraft("");
   };
 
@@ -78,6 +82,7 @@ export function ChatPanel({ messages, route, peerName, status, onSendText, onSen
       recorder.start(250);
       setRec({ recorder, stream, start: Date.now(), chunks });
       setRecSec(0);
+      onSendActivity("record");
     } catch {
       toast.error("تعذّر الوصول إلى الميكروفون", { description: "تحقق من أذونات الصوت في ويندوز" });
     }
@@ -94,6 +99,7 @@ export function ChatPanel({ messages, route, peerName, status, onSendText, onSen
     };
     rec.recorder.stop();
     setRec(null);
+    onSendActivity("idle");
   };
 
   return (
@@ -126,7 +132,15 @@ export function ChatPanel({ messages, route, peerName, status, onSendText, onSen
               )}
             />
             <span className="truncate">
-              {status === "connected" ? `متصل · ${ROUTE_LABEL[route]}` : status === "connecting" ? "جارٍ الربط…" : "افتح «ربط جهاز آخر» للبدء"}
+              {peerAct === "typing"
+                ? "يكتب…"
+                : peerAct === "record"
+                  ? "يسجل بصمة…"
+                  : status === "connected"
+                    ? `متصل · ${ROUTE_LABEL[route]}`
+                    : status === "connecting"
+                      ? "جارٍ الربط…"
+                      : "افتح «ربط جهاز آخر» للبدء"}
             </span>
           </p>
         </div>
@@ -136,8 +150,22 @@ export function ChatPanel({ messages, route, peerName, status, onSendText, onSen
       <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-5 py-6">
         <ul className="mx-auto flex max-w-3xl flex-col gap-3" aria-label="المحادثة">
           {messages.map((m) => (
-            <MessageBubble key={m.id} message={m} />
+            <MessageBubble key={m.id} message={m} onDelete={onDelete} />
           ))}
+          {peerAct ? (
+            <li className="flex justify-start" aria-live="polite">
+              <span className="flex items-center gap-1 rounded-2xl rounded-ss-md border border-border bg-card px-4 py-3">
+                {[0, 1, 2].map((i) => (
+                  <span
+                    key={i}
+                    className="size-1.5 animate-bounce rounded-full bg-muted-foreground"
+                    style={{ animationDelay: `${i * 150}ms` }}
+                  />
+                ))}
+                <span className="sr-only">{peerAct === "record" ? "يسجل بصمة" : "يكتب"}</span>
+              </span>
+            </li>
+          ) : null}
         </ul>
         <div ref={endRef} />
       </div>
@@ -206,7 +234,10 @@ export function ChatPanel({ messages, route, peerName, status, onSendText, onSen
               </Button>
               <textarea
                 value={draft}
-                onChange={(e) => setDraft(e.target.value)}
+                onChange={(e) => {
+                  setDraft(e.target.value);
+                  onSendActivity(e.target.value.trim() ? "typing" : "idle");
+                }}
                 onKeyDown={onKeyDown}
                 rows={1}
                 placeholder="اكتب رسالة، أو اسحب الملفات إلى هنا…"

@@ -21,7 +21,7 @@ export function VoiceBubble({ file, mine, done, percent }: { file: SharedFile; m
   const audioRef = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
   const [pos, setPos] = useState(0);
-  const dur = file.dur ?? 0;
+  const [dur, setDur] = useState(file.dur ?? 0);
 
   const bars = useMemo(() => {
     const seed = seedOf(file.name + file.size);
@@ -48,6 +48,9 @@ export function VoiceBubble({ file, mine, done, percent }: { file: SharedFile; m
           ref={audioRef}
           src={file.previewUrl}
           preload="metadata"
+          onLoadedMetadata={(e) => {
+            if (!dur && e.currentTarget.duration > 0) setDur(e.currentTarget.duration);
+          }}
           onTimeUpdate={(e) => setPos(e.currentTarget.currentTime)}
           onEnded={() => {
             setPlaying(false);
@@ -69,10 +72,15 @@ export function VoiceBubble({ file, mine, done, percent }: { file: SharedFile; m
         <div className="flex h-7 items-center gap-[3px]" aria-hidden="true">
           {bars.map((h, i) => {
             const played = dur > 0 && pos / dur > i / BARS;
+            const head = playing && dur > 0 && Math.abs(pos / dur - i / BARS) < 1 / BARS;
             return (
               <span
                 key={i}
-                className={cn("w-[3px] rounded-full transition-colors", played || playing ? "bg-primary" : "bg-muted-foreground/35")}
+                className={cn(
+                  "w-[3px] rounded-full transition-all duration-200",
+                  played || head ? "bg-primary" : "bg-muted-foreground/35",
+                  head && "scale-y-125",
+                )}
                 style={{ height: `${h}%` }}
               />
             );

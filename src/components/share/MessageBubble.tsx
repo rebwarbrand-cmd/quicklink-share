@@ -1,4 +1,4 @@
-import { Check, CheckCheck, ExternalLink, FolderOpen } from "lucide-react";
+import { Ban, Check, CheckCheck, ExternalLink, FolderOpen, Trash2 } from "lucide-react";
 
 import { formatBytes, type Message } from "@/lib/share-data";
 import { cn } from "@/lib/utils";
@@ -6,14 +6,41 @@ import { cn } from "@/lib/utils";
 import { FileIcon } from "./FileIcon";
 import { VoiceBubble } from "./VoiceBubble";
 
-export function MessageBubble({ message }: { message: Message }) {
+interface Props {
+  message: Message;
+  onDelete?: (id: string) => void;
+}
+
+export function MessageBubble({ message, onDelete }: Props) {
   const mine = message.from === "me";
   const file = message.file;
   const done = !file || file.progress >= 1;
   const percent = file ? Math.round(file.progress * 100) : 100;
 
+  if (message.deleted) {
+    return (
+      <li className={cn("flex", mine ? "justify-end" : "justify-start")}>
+        <p className="flex items-center gap-1.5 rounded-full border border-dashed border-border px-3.5 py-1.5 text-xs italic text-muted-foreground">
+          <Ban className="size-3.5" aria-hidden="true" />
+          تم الحذف
+        </p>
+      </li>
+    );
+  }
+
   return (
-    <li className={cn("flex", mine ? "justify-end" : "justify-start")}>
+    <li className={cn("group flex items-center gap-1.5", mine ? "justify-end" : "justify-start")}>
+      {mine && onDelete ? (
+        <button
+          type="button"
+          onClick={() => onDelete(message.id)}
+          title="حذف لدى الطرفين"
+          aria-label="حذف لدى الطرفين"
+          className="grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground opacity-0 transition-all hover:bg-destructive/15 hover:text-destructive group-hover:opacity-100"
+        >
+          <Trash2 className="size-3.5" aria-hidden="true" />
+        </button>
+      ) : null}
       <div className={cn("flex max-w-[78%] flex-col gap-1 sm:max-w-[62%]", mine ? "items-end" : "items-start")}>
         {message.text ? (
           <p
@@ -31,9 +58,11 @@ export function MessageBubble({ message }: { message: Message }) {
         {file?.voice ? (
           <div>
             <VoiceBubble file={file} mine={mine} done={done} percent={percent} />
-            {!done ? <div className="mt-1 h-1 overflow-hidden rounded-full bg-muted">
-              <div className="h-full bg-gradient-primary" style={{ width: `${percent}%` }} />
-            </div> : null}
+            {!done ? (
+              <div className="mt-1 h-1 overflow-hidden rounded-full bg-muted">
+                <div className="h-full bg-gradient-primary" style={{ width: `${percent}%` }} />
+              </div>
+            ) : null}
           </div>
         ) : null}
 
@@ -83,7 +112,7 @@ export function MessageBubble({ message }: { message: Message }) {
           </div>
         ) : null}
 
-        {file && done && file.path ? (
+        {file && !file.voice && done && file.path ? (
           <div className="flex gap-1.5">
             <button
               type="button"
