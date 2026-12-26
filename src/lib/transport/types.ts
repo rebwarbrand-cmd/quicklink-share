@@ -21,7 +21,11 @@ export interface SessionHandlers {
   /** echo=true: our own outgoing file mirrored back by main — UI already shows it */
   onFileMeta: (m: FileMetaMsg, echo: boolean) => void;
   onProgress: (id: string, dir: Direction, bytes: number, size: number) => void;
-  onFileDone: (id: string, dir: Direction, info: { path?: string | undefined; mime?: string | undefined; blobUrl?: string }) => void;
+  onFileDone: (
+    id: string,
+    dir: Direction,
+    info: { path?: string | undefined; mime?: string | undefined; blobUrl?: string; corrupt?: boolean },
+  ) => void;
   onFileError: (id: string, dir: Direction, error: string) => void;
   /** peer deleted a message/file for everyone */
   onDeleted: (id: string) => void;
@@ -34,7 +38,11 @@ export interface ShareSession {
   kind: SessionKind;
   peerName: string;
   sendText(id: string, text: string): void;
-  sendFile(id: string, file: File, opts?: { voice?: boolean; dur?: number; path?: string }): void | Promise<void>;
+  sendFile(
+    id: string,
+    file: File,
+    opts?: { voice?: boolean; dur?: number; path?: string; name?: string },
+  ): void | Promise<void>;
   cancel(id: string): void;
   /** delete a message/file on both sides */
   del(id: string): void;
@@ -67,7 +75,8 @@ export type QlinkEvent =
   | { type: "chat"; id: string; text: string; ts: number }
   | ({ type: "file-meta" } & FileMetaMsg & { echo?: boolean })
   | { type: "file-progress"; id: string; dir: Direction; bytes?: number; size?: number; done?: boolean }
-  | { type: "file-done"; id: string; dir: Direction; path?: string; mime?: string }
+  | { type: "file-done"; id: string; dir: Direction; path?: string; mime?: string; corrupt?: boolean }
+  | { type: "auto-pair"; name: string }
   | { type: "file-error"; id: string; dir: Direction; error: string }
   | { type: "deleted"; id: string }
   | { type: "peer-act"; a: string }
@@ -107,10 +116,14 @@ export interface QlinkBridge {
   openStorage(): Promise<string>;
   checkUpdates(): Promise<{ ok: boolean }>;
   installUpdate(): Promise<{ ok: boolean }>;
-  saveStart(meta: FileMetaMsg): Promise<{ ok: boolean; path?: string }>;
+  saveStart(meta: FileMetaMsg): Promise<{ ok: boolean; path?: string; offset?: number }>;
   saveChunk(id: string, data: Uint8Array): Promise<{ ok: boolean }>;
-  saveEnd(id: string): Promise<{ ok: boolean }>;
+  saveEnd(id: string, sha?: string): Promise<{ ok: boolean }>;
   saveAbort(id: string): Promise<{ ok: boolean }>;
+  /** interrupted receive — keep the partial file so a re-send resumes */
+  saveInterrupt(id: string): Promise<{ ok: boolean }>;
+  loadHistory(): Promise<string | null>;
+  saveHistory(json: string): Promise<{ ok: boolean }>;
   onEvent(cb: (e: QlinkEvent) => void): () => void;
 }
 

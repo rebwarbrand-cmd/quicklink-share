@@ -15,6 +15,8 @@ export interface SharedFile {
   dur?: number;
   /** absolute local path when the file exists on this machine's disk */
   path?: string;
+  /** content type — kept so previews survive history reloads */
+  mime?: string;
 }
 
 export interface Message {

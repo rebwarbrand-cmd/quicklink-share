@@ -38,8 +38,13 @@ contextBridge.exposeInMainWorld("qlink", {
   // WebRTC receive path: renderer streams incoming chunks here for disk write.
   saveStart: (meta) => ipcRenderer.invoke("qlink:save-start", meta),
   saveChunk: (id, data) => ipcRenderer.invoke("qlink:save-chunk", { id, data }),
-  saveEnd: (id) => ipcRenderer.invoke("qlink:save-end", { id }),
+  saveEnd: (id, sha) => ipcRenderer.invoke("qlink:save-end", { id, sha }),
   saveAbort: (id) => ipcRenderer.invoke("qlink:save-abort", { id }),
+  saveInterrupt: (id) => ipcRenderer.invoke("qlink:save-interrupt", { id }),
+
+  // Chat history persistence (userData/chat-history.json).
+  loadHistory: () => ipcRenderer.invoke("qlink:history-load"),
+  saveHistory: (json) => ipcRenderer.invoke("qlink:history-save", { json }),
 
   onEvent: (cb) => {
     const listener = (_e, payload) => cb(payload);

@@ -1,5 +1,6 @@
 import { Ban, Check, CheckCheck, ExternalLink, FolderOpen, Trash2 } from "lucide-react";
 
+import { beginDragOut } from "@/lib/drag-out";
 import { formatBytes, type Message } from "@/lib/share-data";
 import { cn } from "@/lib/utils";
 
@@ -71,8 +72,10 @@ export function MessageBubble({ message, onDelete }: Props) {
             draggable={done && !!file.path}
             onDragStart={(e) => {
               if (!done || !file.path) return;
-              // Hand the real file to the OS so it can drop outside the app.
+              // Hand the real file to the OS so it can drop outside the app;
+              // flag it so the chat's own drop zone ignores this drag.
               e.preventDefault();
+              beginDragOut();
               window.qlink?.startDrag(file.path);
             }}
             title={done && file.path ? "اسحب الملف خارج البرنامج لنسخه" : undefined}

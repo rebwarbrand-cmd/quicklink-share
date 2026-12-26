@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { beginDragOut } from "@/lib/drag-out";
 import { formatBytes, kindOf } from "@/lib/share-data";
 import type { StorageItem } from "@/lib/transport/types";
 
@@ -95,6 +96,7 @@ export function StoragePanel({ storageDir }: { storageDir: string }) {
                     draggable
                     onDragStart={(e) => {
                       e.preventDefault();
+                      beginDragOut();
                       window.qlink?.startDrag(item.path);
                     }}
                     title="اسحب الملف خارج البرنامج لنسخه"

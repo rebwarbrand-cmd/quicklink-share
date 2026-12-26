@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
+import * as sfx from "@/lib/sounds";
 import {
   kindOf,
   resolveRoute,
@@ -114,6 +115,7 @@ export function useShareSession() {
   // ---- transport event handlers (shared by LAN + WebRTC sessions)
   const handlers = useRef<SessionHandlers>({
     onChat: (id, text) => {
+      sfx.notify();
       const mid = `r${id}`;
       msgIdOf.current.set(id, mid);
       setMessages((prev) => [...prev, { id: mid, from: "peer", time: timeNow(), text }]);
@@ -130,6 +132,7 @@ export function useShareSession() {
         kind: kindOf(meta.name, meta.mime),
         progress: 0,
       };
+      if (meta.mime) file.mime = meta.mime;
       if (meta.voice) file.voice = true;
       if (meta.dur) file.dur = meta.dur;
       setMessages((prev) => [...prev, { id: mid, from: "peer", time: timeNow(), file }]);
@@ -145,8 +148,10 @@ export function useShareSession() {
       const mid = msgIdOf.current.get(id);
       const mime = infoDone.mime ?? "";
       const donePath = infoDone.path;
-      if (mid && donePath) {
-        patchMessage(mid, (m) => (m.file ? { ...m, file: { ...m.file, path: donePath } } : m));
+      if (mid && (donePath || mime)) {
+        patchMessage(mid, (m) =>
+          m.file ? { ...m, file: { ...m.file, ...(donePath ? { path: donePath } : {}), ...(mime ? { mime } : {}) } } : m,
+        );
       }
       const previewable = mime.startsWith("image/") || mime.startsWith("video/") || mime.startsWith("audio/");
       if (mid && previewable) {
@@ -158,17 +163,28 @@ export function useShareSession() {
         }
       }
       if (dir === "recv") {
-        toast.success("اكتمل الاستلام", {
-          description: infoDone.path ? "حُفظ في مجلد التنزيلات" : undefined,
-          action: infoDone.path
-            ? { label: "عرض في المجلد", onClick: () => void window.qlink?.showInFolder(infoDone.path!) }
-            : undefined,
-        });
+        if (infoDone.corrupt) {
+          sfx.error();
+          toast.error("الملف وصل تالفاً", { description: "بصمة SHA-256 غير متطابقة — أعد الإرسال" });
+        } else {
+          sfx.notify();
+          toast.success("اكتمل الاستلام", {
+            description: infoDone.path ? "حُفظ في مجلد التنزيلات" : undefined,
+            action: infoDone.path
+              ? { label: "عرض في المجلد", onClick: () => void window.qlink?.showInFolder(infoDone.path!) }
+              : undefined,
+          });
+        }
+      } else {
+        sfx.sent();
       }
     },
     onFileError: (id, _dir, error) => {
       lastBytes.current.delete(id);
-      if (error !== "cancelled") toast.error("فشل نقل ملف", { description: error });
+      if (error !== "cancelled") {
+        sfx.error();
+        toast.error("فشل نقل ملف", { description: error });
+      }
     },
     onDeleted: (id) => {
       lastBytes.current.delete(id);
@@ -238,7 +254,7 @@ export function useShareSession() {
           h.onProgress(e.id, e.dir, e.done ? (e.size ?? 0) : (e.bytes ?? 0), e.size ?? 0);
           break;
         case "file-done":
-          h.onFileDone(e.id, e.dir, { path: e.path, mime: e.mime });
+          h.onFileDone(e.id, e.dir, { path: e.path, mime: e.mime, ...(e.corrupt !== undefined ? { corrupt: e.corrupt } : {}) });
           break;
         case "file-error":
           h.onFileError(e.id, e.dir, e.error);
@@ -248,6 +264,9 @@ export function useShareSession() {
           break;
         case "peer-act":
           h.onActivity(e.a);
+          break;
+        case "auto-pair":
+          toast.info("جهاز محفوظ عاد للشبكة", { description: `إعادة الاتصال بـ ${e.name}…` });
           break;
         case "update":
           setUpdate({
@@ -265,6 +284,63 @@ export function useShareSession() {
     const created = urls.current;
     return () => created.forEach((u) => URL.revokeObjectURL(u));
   }, []);
+
+  // ---- chat history: load once, persist debounced on every change
+  const historyLoaded = useRef(false);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const qlink = window.qlink;
+    if (!qlink || historyLoaded.current) return;
+    historyLoaded.current = true;
+    void qlink.loadHistory().then((raw) => {
+      if (!raw) return;
+      let list: unknown;
+      try {
+        list = JSON.parse(raw);
+      } catch {
+        return;
+      }
+      if (!Array.isArray(list)) return;
+      const msgs = list.filter(
+        (m): m is Message =>
+          typeof m === "object" &&
+          m !== null &&
+          typeof (m as Message).id === "string" &&
+          ((m as Message).from === "me" || (m as Message).from === "peer") &&
+          typeof (m as Message).time === "string",
+      );
+      if (msgs.length === 0) return;
+      setMessages(msgs);
+      // transfer-id map so late "del" controls still hit the right bubble
+      for (const m of msgs) msgIdOf.current.set(m.id.slice(1), m.id);
+      // previews are object URLs — re-derive recent media from disk
+      for (const m of msgs.slice(-40)) {
+        const f = m.file;
+        if (!f?.path || m.deleted || !["image", "video", "audio"].includes(f.kind)) continue;
+        void qlink.fileDataUrl({ path: f.path, mime: f.mime ?? "" }).then((u) => {
+          if (u) patchMessage(m.id, (mm) => (mm.file ? { ...mm, file: { ...mm.file, previewUrl: u } } : mm));
+        });
+      }
+    });
+  }, [patchMessage]);
+
+  useEffect(() => {
+    if (!window.qlink || messages.length === 0 || !historyLoaded.current) return;
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      const slim = messages.slice(-500).map((m) => {
+        if (!m.file) return m;
+        const f: SharedFile = { ...m.file };
+        delete f.previewUrl;
+        return { ...m, file: f };
+      });
+      void window.qlink?.saveHistory(JSON.stringify(slim));
+    }, 800);
+    return () => {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+    };
+  }, [messages]);
 
   // ---- actions
   const sendText = useCallback((text: string) => {
@@ -289,8 +365,11 @@ export function useShareSession() {
     const time = timeNow();
     for (const f of files) {
       const id = nextId();
+      // Folder drops carry a relative path (dir/sub/file) — keep the structure.
+      const rel = (f as File & { rel?: string }).rel || f.webkitRelativePath || f.name;
       const kind = kindOf(f.name, f.type);
-      const file: SharedFile = { name: f.name, size: f.size, kind, progress: 0 };
+      const file: SharedFile = { name: rel, size: f.size, kind, progress: 0 };
+      if (f.type) file.mime = f.type;
       const localPath = window.qlink?.filePathFor(f);
       if (localPath) file.path = localPath;
       const mid = `m${id}`;
@@ -303,7 +382,7 @@ export function useShareSession() {
         file.previewUrl = url;
       }
       setMessages((prev) => [...prev, { id: mid, from: "me", time, file }]);
-      void Promise.resolve(s.sendFile(id, f));
+      void Promise.resolve(s.sendFile(id, f, rel !== f.name ? { name: rel } : undefined));
     }
   }, []);
 

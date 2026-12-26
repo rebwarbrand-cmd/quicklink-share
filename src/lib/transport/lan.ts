@@ -20,7 +20,7 @@ export function createLanSession(peerName: string, handlers: SessionHandlers): S
         return;
       }
       void qlink.sendFiles([
-        { id, name: file.name, size: file.size, mime: file.type || "application/octet-stream", ...opts, path },
+        { id, name: opts?.name || file.name, size: file.size, mime: file.type || "application/octet-stream", ...opts, path },
       ]);
     },
     cancel(id) {

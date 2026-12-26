@@ -1,9 +1,10 @@
-import { ArrowUp, Check, Mic, Monitor, Paperclip, Trash2, UploadCloud } from "lucide-react";
+import { ArrowUp, Check, FolderInput, Mic, Monitor, Paperclip, Trash2, UploadCloud } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import type { PairStatus } from "@/hooks/use-share-session";
+import { endDragOut, isDragOut } from "@/lib/drag-out";
 import { ROUTE_LABEL, type Message, type Route } from "@/lib/share-data";
 import { cn } from "@/lib/utils";
 
@@ -39,6 +40,7 @@ export function ChatPanel({ messages, route, peerName, status, peerAct, onSendTe
   const dragDepth = useRef(0);
   const endRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const dirRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
@@ -63,11 +65,49 @@ export function ChatPanel({ messages, route, peerName, status, peerAct, onSendTe
     }
   };
 
+  // Flatten a drop: regular files plus whole folders via the filesystem API.
+  const filesFromDrop = async (dt: DataTransfer): Promise<File[]> => {
+    const out: File[] = [];
+    const walk = async (entry: FileSystemEntry, prefix: string) => {
+      if (entry.isFile) {
+        const f = await new Promise<File>((res, rej) => (entry as FileSystemFileEntry).file(res, rej));
+        if (prefix) (f as File & { rel?: string }).rel = prefix + f.name;
+        out.push(f);
+      } else if (entry.isDirectory) {
+        const reader = (entry as FileSystemDirectoryEntry).createReader();
+        for (;;) {
+          const batch = await new Promise<FileSystemEntry[]>((res, rej) => reader.readEntries(res, rej));
+          if (batch.length === 0) break;
+          for (const e of batch) await walk(e, `${prefix}${entry.name}/`);
+        }
+      }
+    };
+    const entries: FileSystemEntry[] = [];
+    for (const item of Array.from(dt.items)) {
+      if (item.kind !== "file") continue;
+      const entry = item.webkitGetAsEntry();
+      if (entry) entries.push(entry);
+      else {
+        const f = item.getAsFile();
+        if (f) out.push(f);
+      }
+    }
+    for (const e of entries) await walk(e, "");
+    return out;
+  };
+
   const onDrop = (e: DragEvent<HTMLElement>) => {
     e.preventDefault();
     dragDepth.current = 0;
     setDragging(false);
-    onSendFiles(Array.from(e.dataTransfer.files));
+    if (isDragOut()) {
+      // A file bubble dragged inside the app — never re-send it to ourselves.
+      endDragOut();
+      return;
+    }
+    void filesFromDrop(e.dataTransfer).then((files) => {
+      if (files.length) onSendFiles(files);
+    });
   };
 
   const startRecording = async () => {
@@ -106,15 +146,25 @@ export function ChatPanel({ messages, route, peerName, status, peerAct, onSendTe
     <main
       className="relative flex h-full min-h-0 min-w-0 flex-col"
       onDragEnter={(e) => {
-        if (!e.dataTransfer.types.includes("Files")) return;
+        if (isDragOut() || !e.dataTransfer.types.includes("Files")) return;
         dragDepth.current += 1;
         setDragging(true);
       }}
-      onDragLeave={() => {
+      onDragLeave={(e) => {
+        if (e.relatedTarget === null) {
+          // Pointer left the window entirely — also clears drag-out state.
+          dragDepth.current = 0;
+          setDragging(false);
+          endDragOut();
+          return;
+        }
         dragDepth.current = Math.max(0, dragDepth.current - 1);
         if (dragDepth.current === 0) setDragging(false);
       }}
-      onDragOver={(e) => e.preventDefault()}
+      onDragOver={(e) => {
+        if (isDragOut()) return; // forbidden-cursor — can't drop our own bubble
+        e.preventDefault();
+      }}
       onDrop={onDrop}
     >
       <header className="flex items-center gap-3 border-b border-border px-5 py-3.5">
@@ -183,6 +233,18 @@ export function ChatPanel({ messages, route, peerName, status, peerAct, onSendTe
               e.target.value = "";
             }}
           />
+          <input
+            ref={dirRef}
+            type="file"
+            multiple
+            className="hidden"
+            aria-label="اختيار مجلد"
+            {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
+            onChange={(e) => {
+              onSendFiles(Array.from(e.target.files ?? []));
+              e.target.value = "";
+            }}
+          />
           {rec ? (
             <>
               <Button
@@ -231,6 +293,16 @@ export function ChatPanel({ messages, route, peerName, status, peerAct, onSendTe
                 onClick={() => fileRef.current?.click()}
               >
                 <Paperclip className="size-5" aria-hidden="true" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-11 shrink-0 rounded-xl text-muted-foreground hover:text-foreground"
+                aria-label="إرفاق مجلد"
+                onClick={() => dirRef.current?.click()}
+              >
+                <FolderInput className="size-5" aria-hidden="true" />
               </Button>
               <textarea
                 value={draft}

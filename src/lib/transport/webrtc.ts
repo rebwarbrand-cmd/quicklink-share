@@ -1,3 +1,4 @@
+import { createSha256 } from "../sha256";
 import { FILE_ID_LEN, padFileId, type FileMetaMsg, type SessionHandlers, type ShareSession } from "./types";
 
 // WebRTC transport for the internet route. Signalling is manual: each side
@@ -135,6 +136,7 @@ type Recv = {
 function makeSession(pc: RTCPeerConnection, dc: RTCDataChannel, peerName: string, handlers: SessionHandlers): ShareSession {
   const qlink = window.qlink;
   const recv = new Map<string, Recv>();
+  const pendingOff = new Map<string, (off: number) => void>();
   let closed = false;
 
   const sendJson = (obj: unknown) => {
@@ -161,7 +163,8 @@ function makeSession(pc: RTCPeerConnection, dc: RTCDataChannel, peerName: string
   const fireClose = (reason: string) => {
     if (closed) return;
     closed = true;
-    for (const [id] of recv) void window.qlink?.saveAbort(id);
+    // Interrupted receives keep their partials so a re-send can resume.
+    for (const [id] of recv) void window.qlink?.saveInterrupt(id);
     recv.clear();
     handlers.onClose(reason);
   };
@@ -187,16 +190,35 @@ function makeSession(pc: RTCPeerConnection, dc: RTCDataChannel, peerName: string
         if (typeof msg["dur"] === "number") meta.dur = msg["dur"];
         const entry: Recv = { meta, received: 0, parts: [], toDisk: !!qlink };
         recv.set(meta.id, entry);
-        if (qlink) void qlink.saveStart(meta).then((r) => (entry.path = r.path));
+        if (qlink) {
+          void qlink.saveStart(meta).then((r) => {
+            entry.path = r.path;
+            entry.received = r.offset ?? 0;
+            if (entry.received > 0) handlers.onProgress(id, "recv", entry.received, meta.size);
+            sendJson({ k: "off", id, off: entry.received });
+          });
+        } else {
+          sendJson({ k: "off", id, off: 0 });
+        }
         handlers.onFileMeta(meta, false);
+        break;
+      }
+      case "off": {
+        const settle = pendingOff.get(id);
+        if (settle) {
+          pendingOff.delete(id);
+          settle(Math.max(0, Number(msg["off"]) || 0));
+        }
         break;
       }
       case "done": {
         const r = recv.get(id);
         if (!r) return;
         recv.delete(id);
+        const sha = typeof msg["sha"] === "string" ? msg["sha"] : undefined;
         if (r.toDisk && qlink) {
-          void qlink.saveEnd(id).then(() => handlers.onFileDone(id, "recv", { path: r.path, mime: r.meta.mime }));
+          // saveEnd emits file-done (with the corrupt flag) through the bridge.
+          void qlink.saveEnd(id, sha);
         } else {
           const blob = new Blob(r.parts as BlobPart[], { type: r.meta.mime });
           handlers.onFileDone(id, "recv", { blobUrl: URL.createObjectURL(blob), mime: r.meta.mime });
@@ -240,14 +262,43 @@ function makeSession(pc: RTCPeerConnection, dc: RTCDataChannel, peerName: string
     if (r.received % (CHUNK * 16) < chunk.byteLength) sendJson({ k: "prog", id, bytes: r.received });
   }
 
-  async function sendFile(id: string, file: File, opts?: { voice?: boolean; dur?: number }) {
-    const meta: FileMetaMsg = { id, name: file.name, size: file.size, mime: file.type || "application/octet-stream", ...opts };
+  async function sendFile(id: string, file: File, opts?: { voice?: boolean; dur?: number; name?: string }) {
+    const meta: FileMetaMsg = {
+      id,
+      name: opts?.name || file.name,
+      size: file.size,
+      mime: file.type || "application/octet-stream",
+    };
+    if (opts?.voice) meta.voice = true;
+    if (opts?.dur) meta.dur = opts.dur;
     sendJson({ k: "meta", ...meta });
     handlers.onFileMeta(meta, true);
+
+    // Peer replies {k:"off"} with its resume offset (older peers: fallback).
+    const off = await new Promise<number>((resolve) => {
+      const t = setTimeout(() => {
+        if (pendingOff.delete(id)) resolve(0);
+      }, 1500);
+      pendingOff.set(id, (o) => {
+        clearTimeout(t);
+        pendingOff.delete(id);
+        resolve(o);
+      });
+    });
+
     const encoder = new TextEncoder();
     const header = encoder.encode(padFileId(id));
+    const hash = createSha256();
     let sent = 0;
     try {
+      while (sent < off) {
+        // Fold the already-acked prefix into the hash so it covers the file.
+        const buf = await file.slice(sent, Math.min(off, sent + CHUNK)).arrayBuffer();
+        hash.update(new Uint8Array(buf));
+        sent += buf.byteLength;
+      }
+      sent = off;
+      if (off > 0) handlers.onProgress(id, "send", off, file.size);
       while (sent < file.size) {
         if (closed || dc.readyState !== "open") throw new Error("closed");
         if (dc.bufferedAmount > HIGH_WATER) {
@@ -258,14 +309,16 @@ function makeSession(pc: RTCPeerConnection, dc: RTCDataChannel, peerName: string
           continue;
         }
         const buf = await file.slice(sent, sent + CHUNK).arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        hash.update(bytes);
         const payload = new Uint8Array(FILE_ID_LEN + buf.byteLength);
         payload.set(header, 0);
-        payload.set(new Uint8Array(buf), FILE_ID_LEN);
+        payload.set(bytes, FILE_ID_LEN);
         dc.send(payload);
         sent += buf.byteLength;
         handlers.onProgress(id, "send", sent, file.size);
       }
-      sendJson({ k: "done", id });
+      sendJson({ k: "done", id, sha: hash.hex() });
       handlers.onFileDone(id, "send", {});
     } catch (err) {
       sendJson({ k: "cancel", id });
