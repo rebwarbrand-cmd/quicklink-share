@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld("qlink", {
   fileDataUrl: (opts) => ipcRenderer.invoke("qlink:file-data-url", opts),
   showInFolder: (p) => ipcRenderer.invoke("qlink:show-in-folder", { path: p }),
   openPath: (p) => ipcRenderer.invoke("qlink:open-path", { path: p }),
+  writeFile: (opts) => ipcRenderer.invoke("qlink:write-file", opts),
 
   // Storage (المخزون): local listing of the QuickLink downloads folder.
   listStorage: () => ipcRenderer.invoke("qlink:list-storage"),

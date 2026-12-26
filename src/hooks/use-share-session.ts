@@ -287,20 +287,31 @@ export function useShareSession() {
       toast.error("لا يوجد جهاز مرتبط", { description: "استخدم زر «ربط جهاز آخر» أولاً" });
       return;
     }
-    const id = nextId();
-    const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-    const name = `بصمة-${stamp}.webm`;
-    const f = new File([blob], name, { type: blob.type || "audio/webm" });
-    const file: SharedFile = { name, size: f.size, kind: "audio", progress: 0, voice: true, dur };
-    const url = URL.createObjectURL(blob);
-    urls.current.push(url);
-    file.previewUrl = url;
-    const mid = `m${id}`;
-    msgIdOf.current.set(id, mid);
-    lastBytes.current.set(id, 0);
-    sizes.current.set(id, f.size);
-    setMessages((prev) => [...prev, { id: mid, from: "me", time: timeNow(), file }]);
-    void Promise.resolve(s.sendFile(id, f, { voice: true, dur }));
+    void (async () => {
+      const id = nextId();
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+      const name = `بصمة-${stamp}.webm`;
+      const f = new File([blob], name, { type: blob.type || "audio/webm" });
+      // Voice notes are in-memory blobs — persist first so LAN can stream the path.
+      const wr = window.qlink
+        ? await window.qlink.writeFile({ name, data: new Uint8Array(await blob.arrayBuffer()) })
+        : null;
+      if (window.qlink && !wr?.ok) {
+        toast.error("تعذّر حفظ البصمة على القرص");
+        return;
+      }
+      const file: SharedFile = { name, size: f.size, kind: "audio", progress: 0, voice: true, dur };
+      if (wr?.path) file.path = wr.path;
+      const url = URL.createObjectURL(blob);
+      urls.current.push(url);
+      file.previewUrl = url;
+      const mid = `m${id}`;
+      msgIdOf.current.set(id, mid);
+      lastBytes.current.set(id, 0);
+      sizes.current.set(id, f.size);
+      setMessages((prev) => [...prev, { id: mid, from: "me", time: timeNow(), file }]);
+      void Promise.resolve(s.sendFile(id, f, { voice: true, dur, ...(wr?.path ? { path: wr.path } : {}) }));
+    })();
   }, []);
 
   const checkUpdates = useCallback(() => void window.qlink?.checkUpdates(), []);

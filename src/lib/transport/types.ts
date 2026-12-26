@@ -30,7 +30,7 @@ export interface ShareSession {
   kind: SessionKind;
   peerName: string;
   sendText(id: string, text: string): void;
-  sendFile(id: string, file: File, opts?: { voice?: boolean; dur?: number }): void | Promise<void>;
+  sendFile(id: string, file: File, opts?: { voice?: boolean; dur?: number; path?: string }): void | Promise<void>;
   cancel(id: string): void;
   close(): void;
 }
@@ -84,6 +84,8 @@ export interface QlinkBridge {
   fileDataUrl(opts: { path: string; mime: string }): Promise<string | null>;
   showInFolder(path: string): Promise<void>;
   openPath(path: string): Promise<string>;
+  /** Persist an in-memory blob (voice note) to disk, returns its path */
+  writeFile(opts: { name: string; data: Uint8Array }): Promise<{ ok: boolean; path?: string }>;
   listStorage(): Promise<StorageItem[]>;
   deleteStorage(name: string): Promise<{ ok: boolean }>;
   openStorage(): Promise<string>;

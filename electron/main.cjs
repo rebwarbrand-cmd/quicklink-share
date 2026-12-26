@@ -457,6 +457,15 @@ function registerIpc() {
   });
   ipcMain.handle("qlink:show-in-folder", (_e, { path: p }) => shell.showItemInFolder(p));
   ipcMain.handle("qlink:open-path", (_e, { path: p }) => shell.openPath(p));
+  ipcMain.handle("qlink:write-file", async (_e, { name, data }) => {
+    try {
+      const target = receiveTarget(String(name ?? "file.bin"));
+      await fsp.writeFile(target, Buffer.from(data));
+      return { ok: true, path: target };
+    } catch {
+      return { ok: false };
+    }
+  });
   ipcMain.handle("qlink:open-storage", () => shell.openPath(downloadsDir));
   ipcMain.handle("qlink:list-storage", async () => {
     try {
