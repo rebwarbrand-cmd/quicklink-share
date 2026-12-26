@@ -1,20 +1,20 @@
 import { ArrowDown, ArrowUp, Gauge, ImageOff } from "lucide-react";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ROUTE_SPEED, formatBytes, type Message, type Route } from "@/lib/share-data";
+import { formatBytes, type Message } from "@/lib/share-data";
 import { cn } from "@/lib/utils";
 
 import { FileIcon } from "./FileIcon";
 
 interface Props {
   messages: Message[];
-  route: Route;
   activeCount: number;
+  speedBps: number;
 }
 
 const BARS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
-export function TransfersPanel({ messages, route, activeCount }: Props) {
+export function TransfersPanel({ messages, activeCount, speedBps }: Props) {
   const files = messages.filter((m) => m.file).reverse();
   const images = files.filter((m) => m.file?.previewUrl);
   const sent = files.filter((m) => m.from === "me").reduce((n, m) => n + (m.file?.size ?? 0) * (m.file?.progress ?? 0), 0);
@@ -40,7 +40,7 @@ export function TransfersPanel({ messages, route, activeCount }: Props) {
         </div>
         <div className="mt-3 flex items-end justify-between gap-4">
           <p className="font-mono text-3xl font-bold tracking-tight" dir="ltr" data-testid="speed">
-            {active ? formatBytes(ROUTE_SPEED[route]) : "0 MB"}
+            {active || speedBps > 0 ? formatBytes(speedBps) : "0 MB"}
             <span className="text-sm font-medium text-muted-foreground">/s</span>
           </p>
           <div className="flex h-10 items-end gap-1" aria-hidden="true">

@@ -10,12 +10,12 @@ import { useShareSession } from "@/hooks/use-share-session";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Brand Chat — مشاركة ملفات ورسائل بين جهازين" },
+      { title: "QuickLink — مشاركة ملفات ورسائل بين جهازين" },
       {
         name: "description",
         content: "أرسل الملفات والصور والرسائل بين كومبيوترين بأقصى سرعة، عبر الإنترنت أو الشبكة المحلية.",
       },
-      { property: "og:title", content: "Brand Chat — مشاركة ملفات ورسائل بين جهازين" },
+      { property: "og:title", content: "QuickLink — مشاركة ملفات ورسائل بين جهازين" },
       { property: "og:description", content: "أرسل الملفات والصور والرسائل بين كومبيوترين بأقصى سرعة." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -36,15 +36,32 @@ function Index() {
         route={session.route}
         isOnline={session.isOnline}
         onPair={() => setPairOpen(true)}
+        status={session.status}
+        peerName={session.peerName}
+        peers={session.peers}
+        deviceName={session.info?.deviceName ?? "…"}
+        onDisconnect={session.disconnect}
       />
       <ChatPanel
         messages={session.messages}
         route={session.route}
+        peerName={session.peerName}
+        status={session.status}
         onSendText={session.sendText}
         onSendFiles={session.sendFiles}
       />
-      <TransfersPanel messages={session.messages} route={session.route} activeCount={session.activeCount} />
-      <PairDialog open={pairOpen} onOpenChange={setPairOpen} />
+      <TransfersPanel messages={session.messages} activeCount={session.activeCount} speedBps={session.speedBps} />
+      <PairDialog
+        open={pairOpen}
+        onOpenChange={setPairOpen}
+        myCode={session.info?.code ?? "------"}
+        status={session.status}
+        peers={session.peers}
+        onPairCode={session.pairWithCode}
+        onInviteCreate={session.inviteCreate}
+        onInviteAcceptAnswer={session.inviteAcceptAnswer}
+        onInviteJoin={session.inviteJoin}
+      />
     </div>
   );
 }

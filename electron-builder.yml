@@ -1,0 +1,30 @@
+appId: com.quicklink.share
+productName: QuickLink Share
+
+directories:
+  output: release
+
+files:
+  - .output/**
+  - electron/**
+  - package.json
+
+asarUnpack:
+  - .output/**
+
+win:
+  target:
+    - target: portable
+      arch: x64
+    - target: nsis
+      arch: x64
+
+portable:
+  artifactName: QuickLink-Share-${version}-portable.${ext}
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  artifactName: QuickLink-Share-${version}-setup.${ext}
+
+npmRebuild: false

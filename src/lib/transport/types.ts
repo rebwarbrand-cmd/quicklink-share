@@ -1,0 +1,87 @@
+// Shared session contract between the UI hook and the two transports:
+// "lan" — TCP framed socket driven by the Electron main process
+// "web" — WebRTC DataChannel driven right here in the renderer
+
+export type SessionKind = "lan" | "web";
+export type Direction = "send" | "recv";
+
+export interface FileMetaMsg {
+  id: string;
+  name: string;
+  size: number;
+  mime: string;
+}
+
+export interface SessionHandlers {
+  onChat: (id: string, text: string) => void;
+  /** echo=true: our own outgoing file mirrored back by main — UI already shows it */
+  onFileMeta: (m: FileMetaMsg, echo: boolean) => void;
+  onProgress: (id: string, dir: Direction, bytes: number, size: number) => void;
+  onFileDone: (id: string, dir: Direction, info: { path?: string | undefined; mime?: string | undefined; blobUrl?: string }) => void;
+  onFileError: (id: string, dir: Direction, error: string) => void;
+  onClose: (reason: string) => void;
+}
+
+export interface ShareSession {
+  kind: SessionKind;
+  peerName: string;
+  sendText(id: string, text: string): void;
+  sendFile(id: string, file: File): void | Promise<void>;
+  cancel(id: string): void;
+  close(): void;
+}
+
+export interface PeerInfo {
+  id: string;
+  name: string;
+  code: string;
+  host: string;
+  port: number;
+}
+
+export interface QlinkInfo {
+  deviceName: string;
+  code: string;
+  tcpPort: number;
+  downloadsDir: string;
+  version: string;
+}
+
+export type QlinkEvent =
+  | { type: "peers"; peers: PeerInfo[] }
+  | { type: "session"; state: "connecting" | "connected" | "idle"; peer?: { id: string; name: string }; reason?: string; incoming?: boolean }
+  | { type: "chat"; id: string; text: string; ts: number }
+  | ({ type: "file-meta" } & FileMetaMsg & { echo?: boolean })
+  | { type: "file-progress"; id: string; dir: Direction; bytes?: number; size?: number; done?: boolean }
+  | { type: "file-done"; id: string; dir: Direction; path?: string; mime?: string }
+  | { type: "file-error"; id: string; dir: Direction; error: string };
+
+export interface QlinkBridge {
+  getInfo(): Promise<QlinkInfo>;
+  listPeers(): Promise<PeerInfo[]>;
+  pair(opts: { code?: string | undefined; host?: string | undefined }): Promise<{ ok: boolean; error?: string }>;
+  disconnect(): Promise<{ ok: boolean }>;
+  sendChat(msg: { id: string; text: string }): Promise<{ ok: boolean }>;
+  sendFiles(files: { id: string; path: string; name: string; size: number; mime: string }[]): Promise<{ ok: boolean }>;
+  cancelFile(id: string): Promise<{ ok: boolean }>;
+  filePathFor(file: File): string;
+  fileDataUrl(opts: { path: string; mime: string }): Promise<string | null>;
+  showInFolder(path: string): Promise<void>;
+  saveStart(meta: FileMetaMsg): Promise<{ ok: boolean; path?: string }>;
+  saveChunk(id: string, data: Uint8Array): Promise<{ ok: boolean }>;
+  saveEnd(id: string): Promise<{ ok: boolean }>;
+  saveAbort(id: string): Promise<{ ok: boolean }>;
+  onEvent(cb: (e: QlinkEvent) => void): () => void;
+}
+
+declare global {
+  interface Window {
+    qlink?: QlinkBridge;
+  }
+}
+
+export const FILE_ID_LEN = 8;
+
+export function padFileId(id: string): string {
+  return id.padEnd(FILE_ID_LEN, " ").slice(0, FILE_ID_LEN);
+}

@@ -2,7 +2,9 @@ import { ArrowUp, Monitor, Paperclip, UploadCloud } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 
 import { Button } from "@/components/ui/button";
+import type { PairStatus } from "@/hooks/use-share-session";
 import { ROUTE_LABEL, type Message, type Route } from "@/lib/share-data";
+import { cn } from "@/lib/utils";
 
 import { BrandMark } from "./BrandMark";
 import { MessageBubble } from "./MessageBubble";
@@ -11,11 +13,13 @@ import { ThemeToggle } from "./ThemeToggle";
 interface Props {
   messages: Message[];
   route: Route;
+  peerName: string | null;
+  status: PairStatus;
   onSendText: (text: string) => void;
   onSendFiles: (files: File[]) => void;
 }
 
-export function ChatPanel({ messages, route, onSendText, onSendFiles }: Props) {
+export function ChatPanel({ messages, route, peerName, status, onSendText, onSendFiles }: Props) {
   const [draft, setDraft] = useState("");
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
@@ -66,10 +70,17 @@ export function ChatPanel({ messages, route, onSendText, onSendFiles }: Props) {
           <Monitor className="size-5" aria-hidden="true" />
         </span>
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-base font-semibold">كومبيوتر المكتب</h1>
+          <h1 className="truncate text-base font-semibold">{peerName ?? "لا يوجد جهاز مرتبط"}</h1>
           <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <span className="size-1.5 shrink-0 rounded-full bg-success" />
-            <span className="truncate">متصل · {ROUTE_LABEL[route]}</span>
+            <span
+              className={cn(
+                "size-1.5 shrink-0 rounded-full",
+                status === "connected" ? "bg-success" : status === "connecting" ? "animate-pulse bg-primary" : "bg-muted-foreground/40",
+              )}
+            />
+            <span className="truncate">
+              {status === "connected" ? `متصل · ${ROUTE_LABEL[route]}` : status === "connecting" ? "جارٍ الربط…" : "افتح «ربط جهاز آخر» للبدء"}
+            </span>
           </p>
         </div>
         <ThemeToggle />

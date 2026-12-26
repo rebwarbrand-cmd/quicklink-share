@@ -9,7 +9,12 @@
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 
+// QUICKLINK_DESKTOP=1 switches the nitro preset to a runnable Node server so the
+// Electron shell can fork it locally. Plain builds keep the default preset.
+const desktop = !!process.env["QUICKLINK_DESKTOP"];
+
 export default defineConfig({
+  nitro: desktop ? { preset: "node" } : true,
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
     // nitro/vite builds from this

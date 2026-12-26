@@ -1,7 +1,9 @@
-import { Globe, Laptop, Monitor, Plus, Wifi, WifiOff, Zap } from "lucide-react";
+import { Globe, Laptop, Monitor, Plus, Unplug, Wifi, WifiOff, Zap } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import type { PairStatus } from "@/hooks/use-share-session";
 import { ROUTE_LABEL, type Mode, type Route } from "@/lib/share-data";
+import type { PeerInfo } from "@/lib/transport/types";
 import { cn } from "@/lib/utils";
 
 import { BrandMark } from "./BrandMark";
@@ -18,15 +20,28 @@ interface Props {
   route: Route;
   isOnline: boolean;
   onPair: () => void;
+  status: PairStatus;
+  peerName: string | null;
+  peers: PeerInfo[];
+  deviceName: string;
+  onDisconnect: () => void;
 }
 
-export function Sidebar({ mode, onModeChange, route, isOnline, onPair }: Props) {
+const STATUS_LABEL: Record<PairStatus, string> = {
+  idle: "غير متصل",
+  connecting: "جارٍ الربط…",
+  connected: "متصل",
+};
+
+export function Sidebar({ mode, onModeChange, route, isOnline, onPair, status, peerName, peers, deviceName, onDisconnect }: Props) {
+  const connected = status === "connected" && peerName;
+
   return (
     <aside className="hidden h-full min-h-0 flex-col gap-5 border-e border-sidebar-border bg-sidebar/80 p-5 backdrop-blur-xl lg:flex">
       <div className="flex items-center gap-3">
         <BrandMark />
         <div className="min-w-0">
-          <p className="text-lg font-bold leading-tight">Brand Chat</p>
+          <p className="text-lg font-bold leading-tight">QuickLink</p>
           <p className="truncate text-xs text-muted-foreground">مشاركة فورية بين جهازين</p>
         </div>
       </div>
@@ -67,6 +82,17 @@ export function Sidebar({ mode, onModeChange, route, isOnline, onPair }: Props) 
               {isOnline ? "متصل" : "غير متصل"}
             </dd>
           </div>
+          <div className="flex items-center justify-between gap-3">
+            <dt className="text-muted-foreground">الحالة</dt>
+            <dd
+              className={cn(
+                "font-medium",
+                status === "connected" ? "text-success" : status === "connecting" ? "text-primary" : "text-muted-foreground",
+              )}
+            >
+              {STATUS_LABEL[status]}
+            </dd>
+          </div>
         </dl>
         {mode === "internet" && !isOnline ? (
           <p className="mt-3 rounded-lg bg-muted px-3 py-2 text-xs leading-relaxed text-muted-foreground">
@@ -75,30 +101,56 @@ export function Sidebar({ mode, onModeChange, route, isOnline, onPair }: Props) 
         ) : null}
       </section>
 
-      <section className="min-h-0 flex-1">
+      <section className="thin-scroll min-h-0 flex-1 overflow-y-auto">
         <p className="mb-2 px-1 text-xs font-medium text-muted-foreground">الأجهزة</p>
         <ul className="space-y-2">
-          <li className="flex items-center gap-3 rounded-xl border border-primary/30 bg-primary/10 p-3">
-            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/15 text-primary">
-              <Monitor className="size-4" aria-hidden="true" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold">كومبيوتر المكتب</p>
-              <p className="flex items-center gap-1.5 text-xs text-success">
-                <span className="size-1.5 rounded-full bg-success" />
-                متصل الآن
-              </p>
-            </div>
-          </li>
+          {connected ? (
+            <li className="flex items-center gap-3 rounded-xl border border-primary/30 bg-primary/10 p-3">
+              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/15 text-primary">
+                <Monitor className="size-4" aria-hidden="true" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold">{peerName}</p>
+                <p className="flex items-center gap-1.5 text-xs text-success">
+                  <span className="size-1.5 rounded-full bg-success" />
+                  متصل الآن
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onDisconnect}
+                title="قطع الاتصال"
+                aria-label="قطع الاتصال"
+                className="grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive"
+              >
+                <Unplug className="size-4" aria-hidden="true" />
+              </button>
+            </li>
+          ) : null}
           <li className="flex items-center gap-3 rounded-xl border border-border p-3">
             <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
               <Laptop className="size-4" aria-hidden="true" />
             </span>
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold">هذا الجهاز</p>
-              <p className="text-xs text-muted-foreground">اللابتوب</p>
+              <p className="truncate text-xs text-muted-foreground">{deviceName}</p>
             </div>
           </li>
+          {peers
+            .filter((p) => p.name !== peerName)
+            .map((p) => (
+              <li key={p.id} className="flex items-center gap-3 rounded-xl border border-border p-3">
+                <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
+                  <Monitor className="size-4" aria-hidden="true" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold">{p.name}</p>
+                  <p className="font-mono text-xs text-muted-foreground" dir="ltr">
+                    {p.host}
+                  </p>
+                </div>
+              </li>
+            ))}
         </ul>
       </section>
 

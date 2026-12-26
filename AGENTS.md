@@ -30,5 +30,6 @@ use the editor.
 <!-- LOVABLE:END -->
 
 ## Share UI
-- The share session is front-end only for now: `src/hooks/use-share-session.ts` simulates transfer progress; replace it with the real transport later without changing the components in `src/components/share`. Why: the user asked for the design first.
+- The share session is real: `src/hooks/use-share-session.ts` drives two transports behind a shared `ShareSession` interface — LAN TCP via the Electron bridge (`src/lib/transport/lan.ts`) and WebRTC DataChannel in the renderer (`src/lib/transport/webrtc.ts`). `electron/main.cjs` owns LAN discovery (UDP 47823 beacons), the framed TCP socket protocol (`electron/protocol.cjs`), and file IO to `Downloads/QuickLink`. Why: the user asked for a real two-PC transfer app packaged as exe.
+- Desktop build: `npm run desktop:build` (sets `QUICKLINK_DESKTOP=1` → nitro `node` preset → `electron-builder` → `release/*.exe`). `npm run desktop:dev` runs vite dev + Electron. Electron imports `.output/server/index.mjs` in-process, so never add a compression plugin — the UI server must stay plain HTTP on 127.0.0.1.
 - Theme: `:root` holds the light tokens and `.dark` the dark ones; `<html>` starts with `dark` and an inline head script in `__root.tsx` removes it when localStorage `theme` is `light`. Why: no flash of the wrong theme on load.

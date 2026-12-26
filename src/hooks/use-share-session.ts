@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { toast } from "sonner";
 
 import {
-  ROUTE_SPEED,
-  SEED_MESSAGES,
   kindOf,
   resolveRoute,
   type Message,
@@ -10,8 +9,16 @@ import {
   type Route,
   type SharedFile,
 } from "@/lib/share-data";
+import { createLanSession } from "@/lib/transport/lan";
+import { createInvite, joinInvite, type PendingOffer } from "@/lib/transport/webrtc";
+import type {
+  PeerInfo,
+  QlinkInfo,
+  SessionHandlers,
+  ShareSession,
+} from "@/lib/transport/types";
 
-const TICK_MS = 80;
+export type PairStatus = "idle" | "connecting" | "connected";
 
 function subscribeOnline(cb: () => void) {
   window.addEventListener("online", cb);
@@ -26,81 +33,329 @@ function timeNow() {
   return new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 }
 
+const PAIR_ERRORS: Record<string, string> = {
+  "not-found": "لا يوجد جهاز بهذا الرمز على الشبكة",
+  "wrong-code": "الرمز غير صحيح",
+  unreachable: "تعذّر الوصول للجهاز",
+  timeout: "انتهت مهلة الاتصال",
+  rejected: "رفض الجهاز الآخر الاتصال",
+  busy: "الجهاز الآخر مشغول باتصال آخر",
+};
+
 export function useShareSession() {
-  const [messages, setMessages] = useState<Message[]>(SEED_MESSAGES);
+  const [messages, setMessages] = useState<Message[]>([]);
   const [mode, setMode] = useState<Mode>("auto");
+  const [status, setStatus] = useState<PairStatus>("idle");
+  const [peerName, setPeerName] = useState<string | null>(null);
+  const [peers, setPeers] = useState<PeerInfo[]>([]);
+  const [info, setInfo] = useState<QlinkInfo | null>(null);
+  const [speedBps, setSpeedBps] = useState(0);
+
   const isOnline = useSyncExternalStore(
     subscribeOnline,
     () => navigator.onLine,
     () => true,
   );
-  const route: Route = resolveRoute(mode, isOnline);
 
-  const routeRef = useRef<Route>(route);
-  routeRef.current = route;
+  const sessionRef = useRef<ShareSession | null>(null);
+  const pendingOffer = useRef<PendingOffer | null>(null);
   const counter = useRef(0);
-  const ticker = useRef<number | null>(null);
+  const msgIdOf = useRef(new Map<string, string>());
   const urls = useRef<string[]>([]);
+  const deltas = useRef<{ t: number; b: number }[]>([]);
+  const lastBytes = useRef(new Map<string, number>());
+  const sizes = useRef(new Map<string, number>());
+
+  const nextId = () => `t${++counter.current}`;
+  const deviceName = info?.deviceName ?? "متصفح";
+
+  // ---- speed meter: ring of byte deltas over the last second
+  const meter = useCallback((id: string, bytes: number) => {
+    const prev = lastBytes.current.get(id) ?? 0;
+    const d = Math.max(0, bytes - prev);
+    lastBytes.current.set(id, bytes);
+    const now = performance.now();
+    deltas.current.push({ t: now, b: d });
+    while (deltas.current.length > 0 && now - deltas.current[0]!.t > 1000) deltas.current.shift();
+    setSpeedBps(deltas.current.reduce((n, x) => n + x.b, 0));
+  }, []);
+
+  // ---- message helpers
+  const patchMessage = useCallback((id: string, fn: (m: Message) => Message) => {
+    setMessages((prev) => prev.map((m) => (m.id === id ? fn(m) : m)));
+  }, []);
+
+  const setProgress = useCallback(
+    (transferId: string, progress: number) => {
+      const mid = msgIdOf.current.get(transferId);
+      if (!mid) return;
+      patchMessage(mid, (m) => (m.file ? { ...m, file: { ...m.file, progress: Math.min(1, progress) } } : m));
+    },
+    [patchMessage],
+  );
+
+  const revealPreview = useCallback(
+    (mid: string, url: string) => {
+      urls.current.push(url);
+      patchMessage(mid, (m) => (m.file ? { ...m, file: { ...m.file, previewUrl: url } } : m));
+    },
+    [patchMessage],
+  );
+
+  // ---- transport event handlers (shared by LAN + WebRTC sessions)
+  const handlers = useRef<SessionHandlers>({
+    onChat: (id, text) => {
+      setMessages((prev) => [...prev, { id: `r${id}`, from: "peer", time: timeNow(), text }]);
+    },
+    onFileMeta: (meta, echo) => {
+      if (echo) return; // our own outgoing file — bubble already exists
+      const mid = `r${meta.id}`;
+      msgIdOf.current.set(meta.id, mid);
+      lastBytes.current.set(meta.id, 0);
+      sizes.current.set(meta.id, meta.size);
+      const file: SharedFile = {
+        name: meta.name,
+        size: meta.size,
+        kind: kindOf(meta.name, meta.mime),
+        progress: 0,
+      };
+      setMessages((prev) => [...prev, { id: mid, from: "peer", time: timeNow(), file }]);
+    },
+    onProgress: (id, _dir, bytes, size) => {
+      meter(id, bytes);
+      const total = size > 0 ? size : (sizes.current.get(id) ?? 0);
+      if (total > 0) setProgress(id, bytes / total);
+    },
+    onFileDone: (id, dir, infoDone) => {
+      setProgress(id, 1);
+      lastBytes.current.delete(id);
+      const mid = msgIdOf.current.get(id);
+      const mime = infoDone.mime ?? "";
+      if (mid && mime.startsWith("image/")) {
+        if (infoDone.blobUrl) revealPreview(mid, infoDone.blobUrl);
+        else if (infoDone.path && window.qlink) {
+          void window.qlink.fileDataUrl({ path: infoDone.path, mime }).then((u) => {
+            if (u) revealPreview(mid, u);
+          });
+        }
+      }
+      if (dir === "recv") {
+        toast.success("اكتمل الاستلام", {
+          description: infoDone.path ? "حُفظ في مجلد التنزيلات" : undefined,
+          action: infoDone.path
+            ? { label: "عرض في المجلد", onClick: () => void window.qlink?.showInFolder(infoDone.path!) }
+            : undefined,
+        });
+      }
+    },
+    onFileError: (id, _dir, error) => {
+      lastBytes.current.delete(id);
+      if (error !== "cancelled") toast.error("فشل نقل ملف", { description: error });
+    },
+    onClose: () => {
+      sessionRef.current = null;
+      setPeerName(null);
+      setStatus("idle");
+    },
+  });
+
+  const adoptSession = useCallback((s: ShareSession) => {
+    if (sessionRef.current) sessionRef.current.close();
+    sessionRef.current = s;
+    setPeerName(s.peerName);
+    setStatus("connected");
+    toast.success(`متصل بـ ${s.peerName}`, { description: s.kind === "lan" ? "شبكة محلية مباشرة" : "عبر الإنترنت" });
+  }, []);
+
+  // ---- Electron bridge: info, peers, inbound sessions
+  useEffect(() => {
+    const qlink = window.qlink;
+    if (!qlink) return;
+    void qlink.getInfo().then(setInfo);
+    void qlink.listPeers().then(setPeers);
+    const off = qlink.onEvent((e) => {
+      const h = handlers.current;
+      switch (e.type) {
+        case "peers":
+          setPeers(e.peers);
+          break;
+        case "session":
+          if (e.state === "connected") {
+            if (!sessionRef.current && e.peer) {
+              adoptSession(createLanSession(e.peer.name, h));
+            }
+          } else if (e.state === "connecting") {
+            setStatus("connecting");
+          } else {
+            if (sessionRef.current?.kind === "lan") {
+              sessionRef.current = null;
+              setPeerName(null);
+            }
+            setStatus("idle");
+            if (e.reason && PAIR_ERRORS[e.reason]) toast.error(PAIR_ERRORS[e.reason]);
+          }
+          break;
+        case "chat":
+          h.onChat(e.id, e.text);
+          break;
+        case "file-meta":
+          h.onFileMeta(e, !!e.echo);
+          break;
+        case "file-progress":
+          h.onProgress(e.id, e.dir, e.done ? (e.size ?? 0) : (e.bytes ?? 0), e.size ?? 0);
+          break;
+        case "file-done":
+          h.onFileDone(e.id, e.dir, { path: e.path, mime: e.mime });
+          break;
+        case "file-error":
+          h.onFileError(e.id, e.dir, e.error);
+          break;
+      }
+    });
+    return off;
+  }, [adoptSession]);
 
   useEffect(() => {
     const created = urls.current;
-    return () => {
-      if (ticker.current !== null) window.clearInterval(ticker.current);
-      created.forEach((u) => URL.revokeObjectURL(u));
-    };
+    return () => created.forEach((u) => URL.revokeObjectURL(u));
   }, []);
 
-  const startTicker = useCallback(() => {
-    if (ticker.current !== null) return;
-    ticker.current = window.setInterval(() => {
-      setMessages((prev) => {
-        let active = false;
-        const next = prev.map((m) => {
-          if (!m.file || m.file.progress >= 1) return m;
-          const step = (ROUTE_SPEED[routeRef.current] * (TICK_MS / 1000)) / Math.max(m.file.size, 1);
-          const progress = Math.min(1, m.file.progress + step);
-          if (progress < 1) active = true;
-          return { ...m, file: { ...m.file, progress } };
-        });
-        if (!active && ticker.current !== null) {
-          window.clearInterval(ticker.current);
-          ticker.current = null;
-        }
-        return next;
-      });
-    }, TICK_MS);
-  }, []);
-
+  // ---- actions
   const sendText = useCallback((text: string) => {
     const trimmed = text.trim();
     if (!trimmed) return;
-    counter.current += 1;
-    const msg: Message = { id: `m${counter.current}`, from: "me", time: timeNow(), text: trimmed };
-    setMessages((prev) => [...prev, msg]);
+    const s = sessionRef.current;
+    if (!s) {
+      toast.error("لا يوجد جهاز مرتبط", { description: "استخدم زر «ربط جهاز آخر» أولاً" });
+      return;
+    }
+    const id = nextId();
+    s.sendText(id, trimmed);
+    setMessages((prev) => [...prev, { id: `m${id}`, from: "me", time: timeNow(), text: trimmed }]);
   }, []);
 
-  const sendFiles = useCallback(
-    (files: File[]) => {
-      if (files.length === 0) return;
-      const time = timeNow();
-      const added = files.map((f): Message => {
-        counter.current += 1;
-        const kind = kindOf(f.name, f.type);
-        const file: SharedFile = { name: f.name, size: f.size, kind, progress: 0 };
-        if (kind === "image") {
-          const url = URL.createObjectURL(f);
-          urls.current.push(url);
-          file.previewUrl = url;
-        }
-        return { id: `m${counter.current}`, from: "me", time, file };
-      });
-      setMessages((prev) => [...prev, ...added]);
-      startTicker();
+  const sendFiles = useCallback((files: File[]) => {
+    const s = sessionRef.current;
+    if (!s) {
+      toast.error("لا يوجد جهاز مرتبط", { description: "استخدم زر «ربط جهاز آخر» أولاً" });
+      return;
+    }
+    const time = timeNow();
+    for (const f of files) {
+      const id = nextId();
+      const kind = kindOf(f.name, f.type);
+      const file: SharedFile = { name: f.name, size: f.size, kind, progress: 0 };
+      const mid = `m${id}`;
+      msgIdOf.current.set(id, mid);
+      lastBytes.current.set(id, 0);
+      sizes.current.set(id, f.size);
+      if (kind === "image") {
+        const url = URL.createObjectURL(f);
+        urls.current.push(url);
+        file.previewUrl = url;
+      }
+      setMessages((prev) => [...prev, { id: mid, from: "me", time, file }]);
+      void Promise.resolve(s.sendFile(id, f));
+    }
+  }, []);
+
+  // LAN pairing by 6-digit code discovered over UDP, or manual host:port
+  const pairWithCode = useCallback(async (code: string, host?: string) => {
+    const qlink = window.qlink;
+    if (!qlink) {
+      toast.error("الاتصال المحلي يتطلب نسخة سطح المكتب");
+      return false;
+    }
+    const res = await qlink.pair({ code, host });
+    if (!res.ok) {
+      toast.error(PAIR_ERRORS[res.error ?? ""] ?? "فشل الاتصال", { description: res.error });
+      return false;
+    }
+    return true;
+  }, []);
+
+  // WebRTC signalling (internet route)
+  const inviteCreate = useCallback(async (): Promise<string | null> => {
+    try {
+      const { code, pending } = await createInvite(deviceName);
+      pendingOffer.current = pending;
+      return code;
+    } catch {
+      toast.error("تعذّر إنشاء رمز الدعوة");
+      return null;
+    }
+  }, [deviceName]);
+
+  const inviteAcceptAnswer = useCallback(
+    async (answerCode: string): Promise<boolean> => {
+      const pending = pendingOffer.current;
+      if (!pending) {
+        toast.error("أنشئ رمز دعوة أولاً");
+        return false;
+      }
+      try {
+        setStatus("connecting");
+        const s = await pending.accept(answerCode, handlers.current);
+        pendingOffer.current = null;
+        adoptSession(s);
+        return true;
+      } catch (e) {
+        setStatus("idle");
+        toast.error("رمز الرد غير صالح", { description: e instanceof Error ? e.message : undefined });
+        return false;
+      }
     },
-    [startTicker],
+    [adoptSession],
   );
 
+  const inviteJoin = useCallback(
+    async (offerCode: string): Promise<string | null> => {
+      try {
+        const { answerCode, ready } = await joinInvite(offerCode, deviceName, handlers.current);
+        setStatus("connecting");
+        void ready.then(adoptSession).catch(() => {
+          setStatus("idle");
+          toast.error("فشل إتمام الاتصال");
+        });
+        return answerCode;
+      } catch (e) {
+        toast.error("رمز الدعوة غير صالح", { description: e instanceof Error ? e.message : undefined });
+        return null;
+      }
+    },
+    [adoptSession, deviceName],
+  );
+
+  const disconnect = useCallback(() => {
+    sessionRef.current?.close();
+    sessionRef.current = null;
+    setPeerName(null);
+    setStatus("idle");
+  }, []);
+
+  const session = sessionRef.current;
+  const route: Route = session ? (session.kind === "lan" ? "local" : "internet") : resolveRoute(mode, isOnline);
   const activeCount = messages.filter((m) => m.file && m.file.progress < 1).length;
 
-  return { messages, mode, setMode, isOnline, route, activeCount, sendText, sendFiles };
+  return {
+    messages,
+    mode,
+    setMode,
+    isOnline,
+    route,
+    activeCount,
+    sendText,
+    sendFiles,
+    // real session state
+    status,
+    peerName,
+    peers,
+    info,
+    speedBps,
+    pairWithCode,
+    inviteCreate,
+    inviteAcceptAnswer,
+    inviteJoin,
+    disconnect,
+  };
 }
