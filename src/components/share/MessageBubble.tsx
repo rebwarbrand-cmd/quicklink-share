@@ -68,8 +68,17 @@ export function MessageBubble({ message, onDelete }: Props) {
 
         {file && !file.voice ? (
           <div
+            draggable={done && !!file.path}
+            onDragStart={(e) => {
+              if (!done || !file.path) return;
+              // Hand the real file to the OS so it can drop outside the app.
+              e.preventDefault();
+              window.qlink?.startDrag(file.path);
+            }}
+            title={done && file.path ? "اسحب الملف خارج البرنامج لنسخه" : undefined}
             className={cn(
               "w-72 max-w-full overflow-hidden rounded-2xl border bg-card",
+              done && file.path && "cursor-grab active:cursor-grabbing",
               mine ? "rounded-es-md border-primary/35" : "rounded-ss-md border-border",
             )}
           >

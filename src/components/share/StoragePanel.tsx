@@ -90,7 +90,16 @@ export function StoragePanel({ storageDir }: { storageDir: string }) {
                 const kind = kindOf(item.name, "");
                 const confirming = confirmId === item.path;
                 return (
-                  <li key={item.path} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3">
+                  <li
+                    key={item.path}
+                    draggable
+                    onDragStart={(e) => {
+                      e.preventDefault();
+                      window.qlink?.startDrag(item.path);
+                    }}
+                    title="اسحب الملف خارج البرنامج لنسخه"
+                    className="flex cursor-grab items-center gap-3 rounded-xl border border-border bg-card p-3 active:cursor-grabbing"
+                  >
                     <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-muted text-primary">
                       <FileIcon kind={kind} className="size-5" />
                     </span>

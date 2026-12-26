@@ -495,6 +495,23 @@ function registerIpc() {
   });
   ipcMain.handle("qlink:show-in-folder", (_e, { path: p }) => shell.showItemInFolder(p));
   ipcMain.handle("qlink:open-path", (_e, { path: p }) => shell.openPath(p));
+  // Native drag-out: renderer prevents default on dragstart and we lift the
+  // real file so it can be dropped on Explorer, desktop, other apps.
+  ipcMain.on("qlink:start-drag", async (e, { path: p }) => {
+    try {
+      const st = await fsp.stat(p);
+      if (!st.isFile()) return;
+    } catch {
+      return;
+    }
+    let icon = nativeImage.createEmpty();
+    try {
+      icon = await app.getFileIcon(p);
+    } catch {
+      /* keep empty icon */
+    }
+    e.sender.startDrag({ file: p, icon });
+  });
   ipcMain.handle("qlink:write-file", async (_e, { name, data }) => {
     try {
       const target = receiveTarget(String(name ?? "file.bin"));

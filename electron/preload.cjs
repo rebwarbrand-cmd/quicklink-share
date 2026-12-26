@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld("qlink", {
   fileDataUrl: (opts) => ipcRenderer.invoke("qlink:file-data-url", opts),
   showInFolder: (p) => ipcRenderer.invoke("qlink:show-in-folder", { path: p }),
   openPath: (p) => ipcRenderer.invoke("qlink:open-path", { path: p }),
+  // Native drag-out of a file that exists on disk (drop onto Explorer etc).
+  startDrag: (p) => ipcRenderer.send("qlink:start-drag", { path: p }),
   writeFile: (opts) => ipcRenderer.invoke("qlink:write-file", opts),
 
   // Storage (المخزون): local listing of the QuickLink downloads folder.

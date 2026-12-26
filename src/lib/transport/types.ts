@@ -98,6 +98,8 @@ export interface QlinkBridge {
   fileDataUrl(opts: { path: string; mime: string }): Promise<string | null>;
   showInFolder(path: string): Promise<void>;
   openPath(path: string): Promise<string>;
+  /** Start an OS-native drag of an on-disk file so it can leave the window */
+  startDrag(path: string): void;
   /** Persist an in-memory blob (voice note) to disk, returns its path */
   writeFile(opts: { name: string; data: Uint8Array }): Promise<{ ok: boolean; path?: string }>;
   listStorage(): Promise<StorageItem[]>;
