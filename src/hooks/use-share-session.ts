@@ -382,9 +382,29 @@ export function useShareSession() {
         file.previewUrl = url;
       }
       setMessages((prev) => [...prev, { id: mid, from: "me", time, file }]);
-      void Promise.resolve(s.sendFile(id, f, rel !== f.name ? { name: rel } : undefined));
+      void (async () => {
+        // Drag-entry files may lack a resolvable path — persist them to disk
+        // first (same trick as voice notes) so LAN can stream them.
+        let opts: { name?: string; path?: string } | undefined = rel !== f.name ? { name: rel } : undefined;
+        if (!localPath && window.qlink) {
+          if (f.size > 512 * 1024 * 1024) {
+            setMessages((prev) => prev.filter((m) => m.id !== mid));
+            toast.error("تعذّر إرسال الملف من السحب", { description: `${rel} — أرفقه بزر المشبك بدلاً من ذلك` });
+            return;
+          }
+          const wr = await window.qlink.writeFile({ name: rel, data: new Uint8Array(await f.arrayBuffer()) });
+          if (!wr.ok || !wr.path) {
+            setMessages((prev) => prev.filter((m) => m.id !== mid));
+            toast.error("تعذّر تجهيز الملف للإرسال", { description: rel });
+            return;
+          }
+          opts = { ...(opts ?? {}), name: rel, path: wr.path };
+          patchMessage(mid, (m) => (m.file ? { ...m, file: { ...m.file, path: wr.path! } } : m));
+        }
+        void Promise.resolve(s.sendFile(id, f, opts));
+      })();
     }
-  }, []);
+  }, [patchMessage]);
 
   const sendVoice = useCallback((blob: Blob, dur: number) => {
     const s = sessionRef.current;

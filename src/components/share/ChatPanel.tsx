@@ -93,6 +93,11 @@ export function ChatPanel({ messages, route, peerName, status, peerAct, onSendTe
       }
     }
     for (const e of entries) await walk(e, "");
+    // Some drops expose files only via dataTransfer.files — merge anything missed.
+    for (const f of Array.from(dt.files)) {
+      const isDirStub = f.size === 0 && out.some((x) => ((x as File & { rel?: string }).rel ?? "").startsWith(`${f.name}/`));
+      if (!isDirStub && !out.some((x) => x.name === f.name && x.size === f.size)) out.push(f);
+    }
     return out;
   };
 

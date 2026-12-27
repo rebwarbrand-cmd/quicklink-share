@@ -14,3 +14,11 @@ export function endDragOut() {
 export function isDragOut() {
   return active;
 }
+
+// Safety net: if a drag-out ever ends inside the window without a drop event,
+// the flag would stay stuck. Any fresh press ends it — drags can't start
+// without releasing the previous button first.
+if (typeof document !== "undefined") {
+  document.addEventListener("pointerdown", () => endDragOut(), true);
+  document.addEventListener("dragend", () => endDragOut(), true);
+}
