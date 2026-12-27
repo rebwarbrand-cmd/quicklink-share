@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { ChatPanel } from "@/components/share/ChatPanel";
 import { PairDialog } from "@/components/share/PairDialog";
@@ -7,7 +7,6 @@ import { Sidebar, type PanelView } from "@/components/share/Sidebar";
 import { StoragePanel } from "@/components/share/StoragePanel";
 import { TransfersPanel } from "@/components/share/TransfersPanel";
 import { useShareSession } from "@/hooks/use-share-session";
-import { click } from "@/lib/sounds";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -30,15 +29,6 @@ function Index() {
   const session = useShareSession();
   const [pairOpen, setPairOpen] = useState(false);
   const [view, setView] = useState<PanelView>("chat");
-
-  // Soft tick on every pressable element.
-  useEffect(() => {
-    const onClick = (e: MouseEvent) => {
-      if ((e.target as Element).closest("button, [role='button'], a, [role='tab'], [role='menuitem']")) click();
-    };
-    document.addEventListener("click", onClick, true);
-    return () => document.removeEventListener("click", onClick, true);
-  }, []);
 
   return (
     <div className="grid h-dvh grid-cols-1 overflow-hidden lg:grid-cols-[18rem_minmax(0,1fr)] xl:grid-cols-[18rem_minmax(0,1fr)_21rem]">
